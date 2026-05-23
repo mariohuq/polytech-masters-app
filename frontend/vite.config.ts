@@ -10,6 +10,7 @@ export default defineConfig({
       "/readiness": "http://127.0.0.1:8765",
       "/models": "http://127.0.0.1:8765",
       "/registry": "http://127.0.0.1:8765",
+      "/api": "http://127.0.0.1:8765",
       "/mock": "http://127.0.0.1:8765",
     },
   },

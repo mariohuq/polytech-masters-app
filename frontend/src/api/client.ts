@@ -15,99 +15,93 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       const j = JSON.parse(body) as { detail?: unknown };
       detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail);
     } catch {
-      /* keep text */
+      /* keep */
     }
     throw new Error(detail || res.statusText);
   }
   return res.json() as Promise<T>;
 }
 
+export type SensorIn = { id_str: string; low: number; high: number };
+
+export type LoopSummary = {
+  id: number;
+  ui_name: string;
+  source_uri: string;
+  alert_uri: string;
+  sensors: { id_str: string; ui_name: string; low: number | null; high: number | null }[];
+  current_model: { id: number; ui_name: string; model_class: string } | null;
+  urls?: { alerts_ws?: string; detail?: string };
+};
+
+export type LoopDetail = LoopSummary & {
+  source_params: Record<string, unknown>;
+  infer_config: Record<string, unknown>;
+  models: {
+    id: number;
+    ui_name: string;
+    model_class: string;
+    hyperparameters: Record<string, unknown>;
+    is_current: boolean;
+  }[];
+  urls: {
+    source_ws: string;
+    alerts_ws: string;
+    grafana_template: string;
+  };
+};
+
 export const api = {
   health: () => request<{ status: string }>("/health"),
   readiness: () => request<{ status: string; models: string[] }>("/readiness"),
-  modelKinds: () => request<{ models: string[] }>("/models"),
+
+  listLoops: () => request<{ loops: LoopSummary[] }>("/api/loops"),
+  getLoop: (id: number) => request<LoopDetail>(`/api/loops/${id}`),
+  createLoop: (body: {
+    ui_name: string;
+    seed: number;
+    sensors: SensorIn[];
+    source_uri?: string;
+    infer_config?: {
+      buffer?: { window_size?: number; stride?: number };
+      filters?: Record<string, unknown>;
+    };
+  }) => request<LoopDetail>("/api/loops", { method: "POST", body: JSON.stringify(body) }),
+  deleteLoop: (id: number) =>
+    request<{ status: string }>(`/api/loops/${id}`, { method: "DELETE" }),
+
+  addModel: (
+    loopId: number,
+    body: {
+      ui_name: string;
+      hyperparameters: Record<string, unknown>;
+      copy_from_model_id?: number;
+    },
+  ) =>
+    request<{ id: number }>(`/api/loops/${loopId}/models`, {
+      method: "POST",
+      body: JSON.stringify({ model_class: "composite", ...body }),
+    }),
+  deleteModel: (loopId: number, modelId: number) =>
+    request(`/api/loops/${loopId}/models/${modelId}`, { method: "DELETE" }),
+  setCurrentModel: (loopId: number, modelId: number) =>
+    request(`/api/loops/${loopId}/models/current`, {
+      method: "PUT",
+      body: JSON.stringify({ model_id: modelId }),
+    }),
+  listAnomalies: (loopId: number, hours = 24) =>
+    request<{
+      anomalies: { id: number; sensor_id: string; kind: string; timestamp: string }[];
+    }>(`/api/loops/${loopId}/anomalies?hours=${hours}`),
+
+  modelTemplate: () =>
+    request<{ model_class: string; hyperparameters: Record<string, unknown> }>(
+      "/api/loops/meta/model-template",
+    ),
+
   mockProfile: (seed: number) =>
     request<Record<string, unknown>>(`/mock/profile?seed=${seed}`),
-
-  listRegistries: () =>
-    request<{ registries: RegistryInfo[] }>("/registry"),
-  createRegistry: (body: CreateRegistryPayload) =>
-    request<RegistryInfo>("/registry", { method: "POST", body: JSON.stringify(body) }),
-  getRegistry: (id: string) => request<RegistryInfo>(`/registry/${id}`),
-  deleteRegistry: (id: string) =>
-    request<{ status: string }>(`/registry/${id}`, { method: "DELETE" }),
-  listRegistryModels: (id: string) =>
-    request<{ models: ModelRow[]; current: CurrentModel | null }>(`/registry/${id}/models`),
-  addModel: (id: string, body: AddModelPayload) =>
-    request<ModelRow>(`/registry/${id}/models`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  deleteModel: (id: string, name: string, kind?: string) => {
-    const q = kind ? `?kind=${encodeURIComponent(kind)}` : "";
-    return request<{ status: string }>(`/registry/${id}/models/${encodeURIComponent(name)}${q}`, {
-      method: "DELETE",
-    });
-  },
-  setCurrentModel: (id: string, name: string, kind: string) =>
-    request<{ kind: string; name: string }>(`/registry/${id}/models/current`, {
-      method: "PUT",
-      body: JSON.stringify({ name, kind }),
-    }),
 };
-
-export type Sensor = { name: string; low: number; high: number };
-
-export type RegistryInfo = {
-  registry_id: string;
-  title: string;
-  sensors: Sensor[];
-  models: { name: string; kind: string }[];
-  current: { kind: string; name: string } | null;
-  created_at: string;
-};
-
-export type ModelRow = {
-  name: string;
-  kind: string;
-  hyperparameters: Record<string, unknown>;
-  model_id: string;
-  trained_at: string | null;
-  created_at: string;
-  is_current: boolean;
-};
-
-export type CurrentModel = {
-  name: string;
-  kind: string;
-  hyperparameters: Record<string, unknown>;
-  model_id: string;
-  trained_at: string | null;
-};
-
-export type CreateRegistryPayload = {
-  title: string;
-  registry_id?: string;
-  sensors: Sensor[];
-};
-
-export type AddModelPayload = {
-  name: string;
-  kind: string;
-  hyperparameters?: Record<string, unknown>;
-  set_current?: boolean;
-};
-
-export function streamUrl(seed: number): string {
-  return `${API_BASE}/mock/stream?seed=${seed}`;
-}
-
-export function wsStreamUrl(seed: number): string {
-  const base = API_BASE || window.location.origin.replace(":5173", ":8765");
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const host = base.replace(/^https?:\/\//, "").replace(/^wss?:\/\//, "");
-  return `${proto}//${host}/mock/ws/stream?seed=${seed}`;
-}
 
 export type StreamEvent = {
   phase: string;
@@ -120,3 +114,11 @@ export type StreamEvent = {
   proba?: number[];
   predict?: number[];
 };
+
+export function streamUrl(seed: number): string {
+  return `${API_BASE}/mock/stream?seed=${seed}`;
+}
+
+export function grafanaTemplateUrl(loopId: number): string {
+  return `${API_BASE}/api/loops/${loopId}/grafana-template`;
+}
