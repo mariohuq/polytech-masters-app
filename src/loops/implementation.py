@@ -1,19 +1,46 @@
 from collections import defaultdict
+import functools
 import json
 from typing import Any
-from sqlalchemy import Connection, text
+from sqlalchemy import Engine, text
 from .types import LoopRepository, Loop, Model, Sensor 
 
 
+def with_transaction(method):
+    """
+    Decorator that intercepts repository method calls, opens a transactional
+    connection context from the engine, binds it to 'self.conn', executes 
+    the method, and safely cleans up/commits afterward.
+    """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        # Open an atomic context manager block from the engine pool.
+        # engine.begin() automatically issues a COMMIT on success or ROLLBACK on error.
+        with self.engine.begin() as conn:
+            # Temporarily attach the active connection to the repository instance
+            self.conn = conn
+            try:
+                return method(self, *args, **kwargs)
+            finally:
+                # Always remove the reference when exiting to keep the class clean
+                del self.conn
+                
+    return wrapper
+
+
 class SqliteLoopRepository(LoopRepository):
-    def __init__(self, conn: Connection):
+    def __init__(self, engine: Engine):
         """
         Initializes the repository with an active SQLAlchemy Connection context.
         """
-        self.conn = conn
+        self.engine = engine
+
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT 1;")).scalar() == 1
 
     # --- Loop Management ---
 
+    @with_transaction
     def create_loop(
         self, 
         ui_name: str, 
@@ -58,6 +85,7 @@ class SqliteLoopRepository(LoopRepository):
             models=[]
         )
 
+    @with_transaction
     def remove_loop(self, loop_id: int) -> None:
         """Flips the is_hidden flag to 1 (True) to soft-delete the loop."""
         stmt = text("""
@@ -67,7 +95,7 @@ class SqliteLoopRepository(LoopRepository):
         """)
         self.conn.execute(stmt, {"loop_id": loop_id})
 
-
+    @with_transaction
     def _get_loops_one_query(self) -> list[Loop]:
         # Single query using SQLite JSON aggregation to nest collections
         stmt = text("""
@@ -166,7 +194,7 @@ class SqliteLoopRepository(LoopRepository):
 
         return loops
 
-
+    @with_transaction
     def get_loops(self) -> list[Loop]:
         # 1. Fetch active loops only
         loops_res = self.conn.execute(
@@ -227,7 +255,7 @@ class SqliteLoopRepository(LoopRepository):
         return loops
 
     # --- Model Management ---
-
+    @with_transaction
     def add_model(
         self,
         loop_id: int, 
@@ -258,6 +286,7 @@ class SqliteLoopRepository(LoopRepository):
             blob_model_pkl=blob_model_pkl
         )
 
+    @with_transaction
     def remove_model(self, model_id: int) -> None:
         stmt = text("""
             DELETE FROM Model 
@@ -273,7 +302,7 @@ class SqliteLoopRepository(LoopRepository):
             return
         raise ValueError("Can't remove current model!")
         
-
+    @with_transaction
     def get_models_by_loop(self, loop_id: int) -> list[Model]:
         stmt = text("""
             SELECT id, loop_id, ui_name, hyperparams, blob_model_pkl 
@@ -293,6 +322,7 @@ class SqliteLoopRepository(LoopRepository):
             for row in res
         ]
 
+    @with_transaction
     def set_current_model(self, loop_id: int, model_id: int) -> None:
         stmt = text("""
             UPDATE "Loop" 

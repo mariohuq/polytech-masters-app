@@ -1,6 +1,8 @@
 -- Enable foreign key support in SQLite
 PRAGMA foreign_keys = ON;
 
+-- TODO add created dates etc
+
 -- 1. Контур Table
 CREATE TABLE IF NOT EXISTS "Loop" (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
