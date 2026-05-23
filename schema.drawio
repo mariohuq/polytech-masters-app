@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e" pages="2">
     <diagram id="KuJ1Q3W1RWnPWQd3dcR-" name="АРХИТЕКТУРА">
-        <mxGraphModel dx="1551" dy="1688" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+        <mxGraphModel dx="1913" dy="1948" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -85,8 +85,10 @@
                 <mxCell id="ZCdgx0fce19cdzab9UoV-61" value="Сервис инференса" style="swimlane;startSize=0;" parent="1" vertex="1">
                     <mxGeometry x="150" y="-990" width="1390" height="660" as="geometry"/>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-19" value="Модель" style="swimlane;startSize=0;" parent="ZCdgx0fce19cdzab9UoV-61" vertex="1">
-                    <mxGeometry x="250" y="128" width="440" height="352" as="geometry"/>
+                <mxCell id="ZCdgx0fce19cdzab9UoV-19" value="Модель" style="swimlane;startSize=0;fillColor=none;strokeColor=#6c8ebf;gradientColor=none;" parent="ZCdgx0fce19cdzab9UoV-61" vertex="1">
+                    <mxGeometry x="250" y="128" width="440" height="352" as="geometry">
+                        <mxRectangle x="250" y="128" width="80" height="30" as="alternateBounds"/>
+                    </mxGeometry>
                 </mxCell>
                 <mxCell id="ZCdgx0fce19cdzab9UoV-23" style="edgeStyle=none;html=1;" parent="ZCdgx0fce19cdzab9UoV-19" source="ZCdgx0fce19cdzab9UoV-1" target="ZCdgx0fce19cdzab9UoV-20" edge="1">
                     <mxGeometry relative="1" as="geometry"/>
@@ -296,7 +298,7 @@
                         </Array>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-95" value="Контуры датчиков + UI" style="swimlane;startSize=0;fontStyle=0" parent="1" vertex="1">
+                <mxCell id="ZCdgx0fce19cdzab9UoV-95" value="Контуры датчиков LOOPS + UI" style="swimlane;startSize=0;fontStyle=0" parent="1" vertex="1">
                     <mxGeometry x="-753" y="-220" width="530" height="685" as="geometry"/>
                 </mxCell>
                 <mxCell id="ZCdgx0fce19cdzab9UoV-97" value="Название источника данных и т.п." style="rounded=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-95" vertex="1">
@@ -332,25 +334,25 @@
                 <mxCell id="ZCdgx0fce19cdzab9UoV-173" value="Кирилл+Андрей=" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="ZCdgx0fce19cdzab9UoV-95" vertex="1">
                     <mxGeometry x="158" y="625" width="30" height="60" as="geometry"/>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-108" value="Postgresql" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;verticalAlign=top;" parent="1" vertex="1">
+                <mxCell id="ZCdgx0fce19cdzab9UoV-108" value="Postgresql" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;verticalAlign=top;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
                     <mxGeometry x="-670" y="550" width="480" height="530" as="geometry"/>
                 </mxCell>
                 <mxCell id="ZCdgx0fce19cdzab9UoV-109" value="Контур" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
                     <mxGeometry x="-610" y="620" width="140" height="230" as="geometry"/>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-110" value="Имя" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
+                <mxCell id="ZCdgx0fce19cdzab9UoV-110" value="Имя" style="text;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
                     <mxGeometry y="30" width="140" height="30" as="geometry"/>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-111" value="Адрес источника с сидом именами датчиков и нормальными диапазонами" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
+                <mxCell id="ZCdgx0fce19cdzab9UoV-111" value="Адрес источника с сидом именами датчиков и нормальными диапазонами" style="text;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
                     <mxGeometry y="60" width="140" height="80" as="geometry"/>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-129" value="Адрес алертов" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
+                <mxCell id="ZCdgx0fce19cdzab9UoV-129" value="Адрес алертов" style="text;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
                     <mxGeometry y="140" width="140" height="30" as="geometry"/>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-112" value="Флаг сокрытия" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
+                <mxCell id="ZCdgx0fce19cdzab9UoV-112" value="Флаг сокрытия" style="text;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
                     <mxGeometry y="170" width="140" height="30" as="geometry"/>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-126" value="Текущая Модель ид" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
+                <mxCell id="ZCdgx0fce19cdzab9UoV-126" value="Текущая Модель ид" style="text;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-109" vertex="1">
                     <mxGeometry y="200" width="140" height="30" as="geometry"/>
                 </mxCell>
                 <mxCell id="ZCdgx0fce19cdzab9UoV-113" value="Модель" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" parent="1" vertex="1">
