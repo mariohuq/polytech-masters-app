@@ -30,3 +30,9 @@ Use this url in datasource (WebSocket API, Settings - WebSocket - Host):
 ```
 ws://host.docker.internal:8765/mock/ws/stream
 ```
+
+Run tests
+
+```
+uv run pytest -v --asyncio-mode=auto
+```

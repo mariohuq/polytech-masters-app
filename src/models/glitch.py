@@ -3,6 +3,8 @@ import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.utils.validation import check_array, check_is_fitted
 
+from infer.types import Detector
+
 
 class StuckSignalDetector(BaseEstimator, ClassifierMixin):
     def __init__(self, window_size=10, threshold=1e-5, metric='std'):
@@ -72,7 +74,7 @@ class StuckSignalDetector(BaseEstimator, ClassifierMixin):
         return np.asarray(rolling_metric < self.threshold).astype(int)
 
 
-class ProbabilisticStuckSignalDetector(BaseEstimator, ClassifierMixin):
+class ProbabilisticStuckSignalDetector(BaseEstimator, ClassifierMixin, Detector):
     def __init__(self, window_size=10, expected_noise=0.1, metric='std', decision_threshold=0.5):
         """
         Вероятностный одноклассовый классификатор зависания сигнала.
@@ -126,6 +128,7 @@ class ProbabilisticStuckSignalDetector(BaseEstimator, ClassifierMixin):
             Значения от 0.0 (сигнал активно шумит) до 1.0 (сигнал абсолютно статичен).
         """
         check_is_fitted(self, 'is_fitted_')
+        # fit if not fitted TODO
         X = check_array(X, ensure_2d=True, ensure_all_finite='allow-nan')
         
         df = pd.DataFrame(X)

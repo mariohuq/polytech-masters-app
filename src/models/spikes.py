@@ -1,8 +1,12 @@
 import numpy as np
+from numpy.typing import NDArray
 import pandas as pd
 from sklearn.base import BaseEstimator, OutlierMixin
 from scipy.special import expit
 from sklearn.linear_model import HuberRegressor
+
+from data import SensorValue
+from infer.types import Detector
 
 class RobustRollingOutlier(BaseEstimator, OutlierMixin):
     def __init__(self, window=10, sigma_cutoff=3.0, sensitivity=1.0):
@@ -206,7 +210,7 @@ class SklearnWindowOutlier(BaseEstimator, OutlierMixin):
 
 
 
-class RobustRollingOutlierLookahead(BaseEstimator, OutlierMixin):
+class RobustRollingOutlierLookahead(BaseEstimator, OutlierMixin, Detector):
     def __init__(self, window=11, sigma_cutoff=3.0, sensitivity=1.0):
         # window лучше брать нечетным (например, 11), тогда центр — это ровно текущая точка,
         # а window // 2 (например, 5) — это количество точек «в будущем» для анализа.
@@ -288,3 +292,9 @@ class RobustRollingOutlierLookahead(BaseEstimator, OutlierMixin):
         # 5. Probability via Sigmoid
         proba = expit(self.sensitivity * (np.abs(modified_z) - self.sigma_cutoff))
         return np.nan_to_num(proba.values, nan=0.0)
+
+    def predict(self, X):
+        return self.predict_proba(X) > 0.5
+
+    def fit(self, X):
+        return self

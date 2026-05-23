@@ -3,8 +3,10 @@ import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.utils.validation import check_array, check_is_fitted
 
+from infer.types import Detector
 
-class BoundsDetector(BaseEstimator, ClassifierMixin):
+
+class BoundsDetector(BaseEstimator, ClassifierMixin, Detector):
     """
     A Scikit-Learn compatible detector for multi-dimensional time series.
     Checks if values in each dimension fall outside of user-defined ranges.
