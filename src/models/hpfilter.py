@@ -2,6 +2,8 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy import signal
 
+from infer.types import Transformer
+
 
 def high_pass_filter_window(
     window: NDArray[np.float32],
@@ -60,7 +62,7 @@ def high_pass_filter_window(
     return filtered_values
 
 # Optional: Wrapper class with parameter support
-class HighPassFilterTransformer:
+class HighPassFilterTransformer(Transformer):
     """
     Scikit-learn style transformer for high-pass filtering of Window objects.
     """

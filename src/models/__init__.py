@@ -7,6 +7,8 @@ from .spikes import (
     RobustRollingOutlierLookahead,
     SklearnWindowOutlier,
 )
+from .hpfilter import HighPassFilterTransformer
+
 from .wrapper import DetectorKind, UnifiedAnomalyDetector, list_models
 
 __all__ = [

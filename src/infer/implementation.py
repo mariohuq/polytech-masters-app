@@ -2,6 +2,7 @@ from collections import defaultdict, deque
 from typing import AsyncIterable, AsyncIterator, Callable, Iterable, TypeVar, get_args
 
 import numpy as np
+from pandas import Timestamp
 
 from data import Alert, AlertKind, Observation, Window
 from infer.types import Buffer, Detect, Detector, Filter, Infer, Transformer, DetectorRegistry
@@ -13,25 +14,21 @@ U = TypeVar('U')
 class DummyFilter(Filter):
     """Filter that passes all alerts through unchanged"""
     
-    def __call__(self, alerts: AsyncIterable[Alert]) -> AsyncIterable[Alert]:
-        async def generator() -> AsyncIterator[Alert]:
-            async for alert in alerts:
-                yield alert
-        return generator()
+    async def __call__(self, alerts: AsyncIterable[Alert]) -> AsyncIterable[Alert]:
+        async for alert in alerts:
+            yield alert
 
 
 class DummyBuffer(Buffer):
     """Buffer that creates windows of size 1 (each observation becomes its own window)"""
     
-    def __call__(self, data: AsyncIterable[Observation]) -> AsyncIterable[Window]:
-        async def generator() -> AsyncIterator[Window]:
-            async for obs in data:
-                yield Window(
-                    timestamps=[obs.timestamp],
-                    sensor_names=obs.sensor_names,
-                    values=obs.values.reshape(1, -1)  # shape (1, n_sensors)
-                )
-        return generator()
+    async def __call__(self, data: AsyncIterable[Observation]) -> AsyncIterable[Window]:
+        async for obs in data:
+            yield Window(
+                timestamps=[obs.timestamp],
+                sensor_names=obs.sensor_names,
+                values=obs.values.reshape(1, -1)  # shape (1, n_sensors)
+            )
 
 
 class DummyDetect(Detect):
@@ -51,6 +48,10 @@ class DummyDetect(Detect):
 
 
 def _flatmap(fn: Callable[[T], Iterable[U]], inp: AsyncIterable[T]) -> AsyncIterable[U]:
+    """
+    Helper
+    """
+    
     async def generator() -> AsyncIterator[U]:
         async for item in inp:
             for result in fn(item):
@@ -59,7 +60,9 @@ def _flatmap(fn: Callable[[T], Iterable[U]], inp: AsyncIterable[T]) -> AsyncIter
 
 
 class Inferist(Infer):
-
+    """
+    Composes abstract types into one inference stream processor
+    """
     def __init__(
         self,
         buffer: Buffer,
@@ -79,6 +82,10 @@ class Inferist(Infer):
 
 
 class FixedSizeBuffer(Buffer):
+    """
+    Sliding window buffer
+    """
+    
     def __init__(self, window_size: int, stride: int=1):
         assert window_size >= 1
         assert stride >= 1
@@ -135,17 +142,147 @@ class FixedSizeBuffer(Buffer):
 
 
 class CompositeDetect(Detect):
+    """
+    Detect that spams alerts from several Detectors
+    """
+    
     def __init__(self, transformer: Transformer, models: dict[AlertKind, Detector]):
         self.transformer = transformer
         self.models = models
+        self.is_fitted = False
 
     def __call__(self, data: Window) -> Iterable[Alert]:
-        alert_sets = defaultdict(set)
-        for k, model in self.models.items():
+        if not self.is_fitted:
+            for k, model in self.models.items():
+                model.fit(self.transformer.transform(data.values))
+            self.is_fitted = True
+        for kind, model in self.models.items():
             y_pred = model.predict(self.transformer.transform(data.values)) # (times_n, sensors_m) -> (times_n, sensors_m)
             for i, ts in enumerate(data.timestamps):
                 for j, sensor in enumerate(data.sensor_names):
                     if y_pred[i, j]:
-                        alert_sets[(ts, sensor)].add(k)
-        return [Alert(ts, sensor, kind) for (ts, sensor), kind in alert_sets.items()]
+                        yield Alert(ts, sensor, kind)
 
+
+class DuplicatesFilter(Filter):
+    """
+    Removes complete duplicates from alert stream
+    """
+    
+    def __init__(self, window_size_seconds):
+        """
+        Minimal window_size is W - S - 1, where
+        W is window size of detector, S is its stride
+        """
+        
+        self.window_size = window_size_seconds
+        
+    async def __call__(self, alerts: AsyncIterable[Alert]) -> AsyncIterable[Alert]:
+        # alerts that are identical are merged together.
+        # we know that alerts are produced via sliding window with stride>0.
+        # we should use sliding window BY TIMESTAMPS too
+        # we should emit alerts as soon as possible (so we should remember which we had emmited)
+        # alerts of different kinds (with same sensor and ts) are merged together (alert.kind is a set)
+        
+        # Maps timestamp -> { sensor_name -> set(AlertKind) }
+        buffer = defaultdict(lambda: defaultdict(set))
+        # Tracks what has already been emitted to avoid double-firing
+        yielded_history = defaultdict(lambda: defaultdict(set))
+        
+        # Double-ended queue keeping timestamps strictly ordered chronologically
+        ts_queue = deque()
+
+        async for a in alerts:
+            ts = a.timestamp
+            
+            # Track the timestamp in our deque if it's the first time we see it
+            if ts not in buffer:
+                ts_queue.append(ts)
+
+            # Accumulate incoming alert kinds
+            buffer[ts][a.sensorname].add(a.kind)
+
+            # Diff against history and emit changes immediately
+            current_kinds = buffer[ts][a.sensorname]
+            already_yielded = yielded_history[ts][a.sensorname]
+            new_kinds = current_kinds - already_yielded
+
+            if len(new_kinds) > 1:
+                print(new_kinds)
+
+            for k in new_kinds:
+                yield Alert(ts, a.sensorname, k)
+                yielded_history[ts][a.sensorname].add(k)
+
+            # Slide the window
+            # Drop expired elements from the front of the deque
+            # Since elements are ordered, we stop looking the moment the oldest item is still valid.
+            while ts_queue and (ts - ts_queue[0]).total_seconds() > self.window_size:
+                expired_ts = ts_queue.popleft()
+                del buffer[expired_ts]
+                del yielded_history[expired_ts]
+
+
+class AlertFatigueFilter(Filter):
+    """
+    leaves only first occurence of continuous series of alerts with same kind and sensor.
+
+    if that series is bigger that window_size then emit one more 
+    """
+    
+    def __init__(self, window_size_seconds: float):
+        self.window_size = window_size_seconds
+        
+        # State tracking maps: (sensor, kind) -> value
+        # Stores the timestamp of the immediate previous alert in the active series
+        self.last_ts: dict[tuple[str, AlertKind], Timestamp] = {}
+        # Stores the total accumulated duration (seconds) of the current continuous series
+        self.series_duration: dict[tuple[str, AlertKind], float] = {}
+
+    async def __call__(self, alerts: AsyncIterable[Alert]) -> AsyncIterable[Alert]:
+        async for a in alerts:
+            ts = a.timestamp
+            sensor = a.sensorname
+            
+            # Since your upstream guarantees one kind per incoming alert object:
+            kind = a.kind
+            key = (sensor, kind)
+
+            if key not in self.last_ts:
+                # Case: Brand new series discovery
+                self.last_ts[key] = ts
+                self.series_duration[key] = 0.0
+                yield a
+                continue
+            
+            time_delta = (ts - self.last_ts[key]).total_seconds()
+            if time_delta > self.window_size:
+                # Case: A gap occurred that broke the sequence. 
+                # Treat this as a fresh series kick-off.
+                self.last_ts[key] = ts
+                self.series_duration[key] = 0.0
+                yield a
+                continue
+                
+            # Case: The alert continues the ongoing sequence
+            self.series_duration[key] += time_delta
+            self.last_ts[key] = ts
+
+            # If the continuous chain exceeds our max allowed window size, 
+            # fire an extra reminder alert and reset the duration counter
+            if self.series_duration[key] >= self.window_size:
+                yield a
+                self.series_duration[key] = 0.0
+
+class ChainFilter(Filter):
+    """
+    Applies passed filters one-by-one
+    """
+    def __init__(self, *filters):
+        self.filters = filters
+
+    def __call__(self, alerts: AsyncIterable[Alert]) -> AsyncIterable[Alert]:
+        stream = alerts
+        for f in self.filters:
+            stream = f(stream)
+        return stream

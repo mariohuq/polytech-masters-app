@@ -1,5 +1,5 @@
 import abc
-from typing import Any, AsyncIterable, AsyncIterator, Callable, Iterable, TypeVar
+from typing import Any, AsyncIterable, Iterable, Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -36,11 +36,15 @@ class Infer(abc.ABC):
     
     @abc.abstractmethod
     def __call__(self, data: AsyncIterable[Observation]) -> AsyncIterable[Alert]:
-        """Принимает батч данных, возвращает поток алертов"""
+        """Принимает поток данных, возвращает поток алертов"""
         pass
 
 
 class Detector(abc.ABC):
+    @abc.abstractmethod
+    def fit(self, X:NDArray[SensorValue]) -> Self:
+        pass
+    
     @abc.abstractmethod
     def predict(self, X: NDArray[SensorValue]) -> NDArray[np.int8]:
         pass
@@ -57,15 +61,3 @@ class DetectorRegistry(abc.ABC):
     def get_current_model(self) -> Detect:
         pass
 
-
-class ModelManager:
-    """Управляющий класс (Registry) для динамической смены моделей"""
-    
-    def __init__(self, initial_model: Infer):
-        self._current_model = initial_model
-
-    def get_model(self) -> Infer:
-        return self._current_model
-
-    def switch_model(self, new_model: Infer):
-        self._current_model = new_model

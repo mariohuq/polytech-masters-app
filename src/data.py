@@ -3,7 +3,7 @@ import numpy as np
 from pydantic import ConfigDict, NaiveDatetime, RootModel
 from numpy.typing import NDArray
 
-AlertKind = Literal["out-of-bound", "spike", "mode-switch", "anomaly"]
+AlertKind = Literal["out-of-bound", "spike", "glitch", "anomaly"]
 """
 """
 
@@ -21,7 +21,7 @@ class Alert(NamedTuple):
     """
     timestamp: Timestamp
     sensorname: str
-    kind: set[AlertKind]
+    kind: AlertKind
 
 
 # class AlertAdapter(RootModel[Alert]):
