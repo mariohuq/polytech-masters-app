@@ -1,5 +1,5 @@
 from infer.implementation import *
-from infer.types import Inferist
+from infer.implementation import Inferist
 import pytest
 from datetime import datetime, timedelta
 from typing import AsyncIterator, List
@@ -9,7 +9,7 @@ import numpy as np
 @pytest.fixture
 def dummy_inferist():
     """Create Inferist with dummy components"""
-    return Inferist(buffer=DummyBuffer(), detector=DummyDetect(), a_filter=DummyFilter())
+    return Inferist(buffer=DummyBuffer(), registry=DummyRegistry(DummyDetect()), a_filter=DummyFilter())
 
 
 @pytest.fixture

@@ -47,6 +47,13 @@ class DummyDetect(Detect):
                     )
 
 
+class DummyRegistry(DetectorRegistry):
+    def __init__(self, m):
+        self.m = m
+    def get_current_model(self):
+        return self.m
+
+
 def _flatmap(fn: Callable[[T], Iterable[U]], inp: AsyncIterable[T]) -> AsyncIterable[U]:
     """
     Helper
@@ -84,6 +91,8 @@ class Inferist(Infer):
 class FixedSizeBuffer(Buffer):
     """
     Sliding window buffer
+
+    TODO window dim - seconds
     """
     
     def __init__(self, window_size: int, stride: int=1):
