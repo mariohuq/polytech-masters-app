@@ -17,19 +17,28 @@ uv run uvicorn api.app:app --host 127.0.0.1 --port 8765
 
 See API docs <http://localhost:8765/docs>
 
-# Visualize mock
+# Docker (API + UI + Grafana + SQLite UI)
 
-Start graphana on :3000
+Запустить Docker Desktop, затем из корня репозитория:
 
 ```shell
-(cd infra; docker compose up -d)
+docker compose up --build
 ```
 
-Use this url in datasource (WebSocket API, Settings - WebSocket - Host):
+| Сервис | URL |
+|--------|-----|
+| UI (админка контуров) | http://localhost:5173 |
+| API / Swagger | http://localhost:8765/docs |
+| Grafana | http://localhost:3000 |
+| SQLite Web | http://localhost:8080 |
+
+Mock-стрим (WebSocket для Grafana):
 
 ```
-ws://host.docker.internal:8765/mock/ws/stream
+ws://host.docker.internal:8765/mock/ws/stream?seed=42
 ```
+
+Локально без Docker: `uv run uvicorn ...` + `cd frontend && npm run dev` (см. `frontend/README.md`).
 
 Run tests
 
