@@ -296,5 +296,5 @@ class RobustRollingOutlierLookahead(BaseEstimator, OutlierMixin, Detector):
     def predict(self, X):
         return self.predict_proba(X) > 0.5
 
-    def fit(self, X):
+    def fit(self, X, y=None):
         return self

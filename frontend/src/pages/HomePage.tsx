@@ -67,7 +67,7 @@ export default function HomePage() {
         <h3>Быстрый старт</h3>
         <ul style={{ margin: 0, paddingLeft: "1.2rem", color: "var(--muted)", lineHeight: 1.7 }}>
           <li>
-            <Link to="/registries">Создать registry</Link> — датчики с границами
+            <Link to="/contours">Создать контур</Link> — датчики, seed, буфер
           </li>
           <li>
             <Link to="/stream">Mock-стрим</Link> — только параметр <code>seed</code>

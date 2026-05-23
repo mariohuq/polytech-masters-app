@@ -1,0 +1,81 @@
+services:
+  db-init:
+    image: alpine:latest
+    volumes:
+      - ./data/db_data:/data
+      - ./infra/init.sql:/init.sql
+    command: >
+      sh -c "apk add --no-cache sqlite &&
+             sqlite3 /data/data.db < /init.sql &&
+             echo 'Database initialized.'"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: polytech-api
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data/db_data:/data
+    environment:
+      DATABASE_URL: sqlite:////data/data.db
+      PUBLIC_API_BASE: http://localhost:8765
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'uv run python -c "import urllib.request; urllib.request.urlopen(''http://127.0.0.1:8765/health'')"',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    container_name: polytech-ui
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  sqlite-ui:
+    image: coleifer/sqlite-web:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data/db_data:/data
+    environment:
+      SQLITE_DATABASE: data.db
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  grafana:
+    image: grafana/grafana:11.1.2
+    container_name: grafana
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: http://localhost:3000/
+      GF_PLUGINS_PREINSTALL: golioth-websocket-datasource
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_storage:/var/lib/grafana
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  grafana_storage: {}

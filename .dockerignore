@@ -1,0 +1,14 @@
+.venv
+.git
+__pycache__
+*.pyc
+.pytest_cache
+notebooks
+data/registries
+data/registries_test
+frontend/node_modules
+frontend/dist
+*.ipynb
+schema.drawio
+schema.drawio.svg
+todo

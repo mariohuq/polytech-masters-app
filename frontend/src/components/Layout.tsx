@@ -12,7 +12,7 @@ export default function Layout() {
           <NavLink to="/" end>
             Обзор
           </NavLink>
-          <NavLink to="/registries">Реестры</NavLink>
+          <NavLink to="/contours">Контуры</NavLink>
           <NavLink to="/stream">Mock-стрим</NavLink>
         </nav>
       </aside>

@@ -10,7 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from api.generator import MockSeriesGenerator
+from api.loop_routes import router as loop_router
 from api.registry_routes import router as registry_router
+from api.ws_routes import router as ws_router
 from models import DetectorKind, UnifiedAnomalyDetector, list_models
 
 # Параметры стрима (не влияют на воспроизводимость ряда — ряд задаёт только seed в генераторе)
@@ -18,7 +20,9 @@ _STREAM_WARMUP = 64
 _STREAM_SLEEP_MS = 50.0
 _STREAM_MAX_BUFFER = 512
 
-app = FastAPI(title="Polytech masters — mock stream API", version="0.1.0")
+app = FastAPI(title="Polytech masters API", version="0.2.0")
+app.include_router(loop_router)
+app.include_router(ws_router)
 app.include_router(registry_router)
 app.add_middleware(
     CORSMiddleware,
@@ -68,7 +72,6 @@ def mock_profile(seed: int = Query(..., description="Seed генератора")
 
 
 async def get_anomaly_stream_engine(seed: int):
-    """Mock-стрим: ряд из ``MockSeriesGenerator(seed)``, детектор — spikes по умолчанию."""
     gen = MockSeriesGenerator(seed)
     kinds = list_models()
     model = kinds[seed % len(kinds)]

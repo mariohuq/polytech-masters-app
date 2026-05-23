@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/models", "src/registry", "api"]
+packages = ["src/models", "src/registry", "src/loops", "api"]
 
 [dependency-groups]
 dev = [

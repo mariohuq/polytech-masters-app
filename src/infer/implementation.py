@@ -54,6 +54,16 @@ class DummyRegistry(DetectorRegistry):
         return self.m
 
 
+class PklDetectRegistry(DetectorRegistry):
+    """Реестр с одним загруженным Detect (горячая замена — подмена blob в БД)."""
+
+    def __init__(self, detect: Detect):
+        self._detect = detect
+
+    def get_current_model(self) -> Detect:
+        return self._detect
+
+
 def _flatmap(fn: Callable[[T], Iterable[U]], inp: AsyncIterable[T]) -> AsyncIterable[U]:
     """
     Helper

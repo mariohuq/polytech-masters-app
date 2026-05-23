@@ -1,6 +1,7 @@
 *__pycache__
 .env
 data/registries/
+data/db_data/
 frontend/node_modules/
 frontend/dist/
 .venv
