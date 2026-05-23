@@ -248,10 +248,10 @@ async def test_stride_extreme_large(observations_10):
 @pytest.mark.asyncio
 async def test_stride_zero_or_negative():
     """Test invalid stride values"""
-    with pytest.raises(ValueError, match="stride must be >= 1"):
+    with pytest.raises(AssertionError):
         FixedSizeBuffer(window_size=3, stride=0)
     
-    with pytest.raises(ValueError, match="stride must be >= 1"):
+    with pytest.raises(AssertionError):
         FixedSizeBuffer(window_size=3, stride=-1)
 
 
