@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e" pages="2">
     <diagram id="KuJ1Q3W1RWnPWQd3dcR-" name="АРХИТЕКТУРА">
-        <mxGraphModel dx="2103" dy="2367" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+        <mxGraphModel dx="1551" dy="1688" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -460,7 +460,7 @@
                 <mxCell id="ZCdgx0fce19cdzab9UoV-221" value="Разметка и&lt;br&gt;генерация набора" style="rounded=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-216" vertex="1">
                     <mxGeometry x="40" y="430" width="180" height="100" as="geometry"/>
                 </mxCell>
-                <mxCell id="ZCdgx0fce19cdzab9UoV-223" value="Метрики качества&lt;br&gt;и моя метрика&lt;br&gt;&lt;br&gt;TPR и FPR,&lt;br&gt;eTaPR, PR@50&amp;nbsp;" style="rounded=0;whiteSpace=wrap;html=1;" parent="ZCdgx0fce19cdzab9UoV-216" vertex="1">
+                <mxCell id="ZCdgx0fce19cdzab9UoV-223" value="Метрики качества&lt;br&gt;и моя метрика&lt;br&gt;&lt;br&gt;TPR и FPR,&lt;br&gt;eTaPR, PR@50&amp;nbsp;" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="ZCdgx0fce19cdzab9UoV-216" vertex="1">
                     <mxGeometry x="247" y="430" width="183" height="100" as="geometry"/>
                 </mxCell>
                 <mxCell id="ZCdgx0fce19cdzab9UoV-224" value="Митя" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="ZCdgx0fce19cdzab9UoV-216" vertex="1">
@@ -523,13 +523,13 @@
                 <mxCell id="oiEP3iymm8p7iOy5u5qN-10" value="Тип" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" parent="oiEP3iymm8p7iOy5u5qN-5" vertex="1">
                     <mxGeometry y="120" width="140" height="30" as="geometry"/>
                 </mxCell>
-                <mxCell id="2" value="Это значит готово" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+                <mxCell id="2" value="Это значит готово" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
                     <mxGeometry x="-810" y="-1150" width="120" height="60" as="geometry"/>
                 </mxCell>
-                <mxCell id="3" value="Это интерфейс" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;" vertex="1" parent="1">
+                <mxCell id="3" value="Это интерфейс" style="ellipse;whiteSpace=wrap;html=1;aspect=fixed;" parent="1" vertex="1">
                     <mxGeometry x="-670" y="-1160" width="80" height="80" as="geometry"/>
                 </mxCell>
-                <mxCell id="4" value="Это значит низкий приоритет" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+                <mxCell id="4" value="Это значит низкий приоритет" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" parent="1" vertex="1">
                     <mxGeometry x="-560" y="-1140" width="120" height="60" as="geometry"/>
                 </mxCell>
             </root>
