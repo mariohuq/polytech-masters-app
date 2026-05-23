@@ -12,5 +12,29 @@ services:
       - 'grafana_storage:/var/lib/grafana'
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # This service spins up, initializes the SQLite DB, and exits
+  db-init:
+    image: alpine:latest
+    volumes:
+      - ./db_data:/data
+      - ./init.sql:/init.sql
+    command: >
+      sh -c "apk add --no-cache sqlite && 
+             sqlite3 /data/data.db < /init.sql && 
+             echo 'Database initialized successfully.'"
+
+  # Web UI to interact with your SQLite database
+  sqlite-ui:
+    image: coleifer/sqlite-web:latest
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./db_data:/data
+    environment:
+      - SQLITE_DATABASE=data.db
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
 volumes:
   grafana_storage: {}

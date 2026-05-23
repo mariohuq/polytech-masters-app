@@ -36,3 +36,5 @@ Run tests
 ```
 uv run pytest -v --asyncio-mode=auto
 ```
+
+Концептуальная [схема](schema.drawio.svg)
