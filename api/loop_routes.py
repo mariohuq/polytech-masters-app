@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from api.deps import get_loop_repo, public_base_url
 from api.grafana_template import grafana_dashboard_stub
 from api.model_factory import MODEL_CLASS_COMPOSITE, fit_and_serialize
+from api.synthetic_train import DEFAULT_TUNING_GRID, tune_hyperparameters
 from loops.types import Sensor
 
 router = APIRouter(prefix="/api/loops", tags=["loops"])
@@ -47,6 +48,19 @@ class AddModelBody(BaseModel):
 
 class SetCurrentBody(BaseModel):
     model_id: int
+
+
+class TrainSyntheticBody(BaseModel):
+    n_steps: int = Field(2000, ge=200, le=50_000)
+    match_window: int = Field(5, ge=0, le=500)
+    search_grid: dict[str, list] | None = Field(
+        None,
+        description="Сетка гиперпараметров (dot-path -> список значений). По умолчанию — встроенная.",
+    )
+    persist: bool = Field(
+        True,
+        description="Сохранить лучшие гиперпараметры и пересобрать pkl в БД",
+    )
 
 
 def _loop_to_dict(loop) -> dict[str, Any]:
@@ -314,3 +328,71 @@ def download_grafana_template(loop_id: int) -> Response:
 @router.get("/meta/model-template")
 def model_hyperparams_template() -> dict[str, Any]:
     return {"model_class": MODEL_CLASS_COMPOSITE, "hyperparameters": _default_hyperparams([])}
+
+
+@router.post("/{loop_id}/models/{model_id}/train-synthetic")
+def train_model_on_synthetic(
+    loop_id: int, model_id: int, body: TrainSyntheticBody
+) -> dict[str, Any]:
+    """
+    Подбор гиперпараметров на воспроизводимой синтетике (seed контура):
+    истинные алерты из генератора, предсказания — CompositeDetect, метрики — evaluate.
+    """
+    loop = get_loop_repo().get_loop(loop_id)
+    if loop is None:
+        raise HTTPException(404, "Контур не найден")
+    model = next((m for m in loop.models if m.id == model_id), None)
+    if model is None:
+        raise HTTPException(404, "Модель не найдена")
+
+    seed = loop.source_params.get("seed")
+    if seed is None:
+        raise HTTPException(400, "У контура не задан seed в source_params")
+
+    sensor_names = [s.id_str for s in loop.sensors]
+    bounds = {
+        s.id_str: (
+            s.low if s.low is not None else -1e9,
+            s.high if s.high is not None else 1e9,
+        )
+        for s in loop.sensors
+    }
+    infer_cfg = loop.infer_config or {}
+    buf_cfg = infer_cfg.get("buffer") or {}
+    window_size = int(buf_cfg.get("window_size", 50))
+    stride = int(buf_cfg.get("stride", 2))
+
+    base_hp = dict(model.hyperparams)
+    if not base_hp.get("models"):
+        base_hp = _default_hyperparams(
+            [SensorIn(id_str=s.id_str, low=s.low, high=s.high) for s in loop.sensors]
+        )
+
+    result = tune_hyperparameters(
+        base_hp,
+        seed=int(seed),
+        n_steps=body.n_steps,
+        sensor_names=sensor_names,
+        bounds=bounds,
+        window_size=window_size,
+        stride=stride,
+        match_window=body.match_window,
+        search_grid=body.search_grid,
+        model_class=model.model_class,
+    )
+
+    if body.persist:
+        best = result["best_hyperparameters"]
+        blob = fit_and_serialize(model.model_class, best, max(1, len(sensor_names)))
+        get_loop_repo().update_model(model_id, best, blob)
+
+    return {
+        "loop_id": loop_id,
+        "model_id": model_id,
+        "seed": int(seed),
+        "n_steps": body.n_steps,
+        "match_window": body.match_window,
+        "default_search_grid": DEFAULT_TUNING_GRID,
+        "persisted": body.persist,
+        **result,
+    }

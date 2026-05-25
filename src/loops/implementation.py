@@ -231,6 +231,40 @@ class SqliteLoopRepository(LoopRepository):
             raise ValueError("Can't remove current model!")
 
     @with_transaction
+    def update_model(
+        self,
+        model_id: int,
+        hyperparams: dict[str, Any],
+        blob_model_pkl: bytes,
+    ) -> Model:
+        row = self.conn.execute(
+            text("SELECT * FROM Model WHERE id = :mid"),
+            {"mid": model_id},
+        ).mappings().first()
+        if row is None:
+            raise ValueError(f"Model {model_id} not found")
+        self.conn.execute(
+            text("""
+                UPDATE Model
+                SET hyperparams = :hyperparams, blob_model_pkl = :blob
+                WHERE id = :mid
+            """),
+            {
+                "mid": model_id,
+                "hyperparams": json.dumps(hyperparams),
+                "blob": blob_model_pkl,
+            },
+        )
+        return Model(
+            id=model_id,
+            loop_id=row["loop_id"],
+            ui_name=row["ui_name"],
+            model_class=row["model_class"],
+            hyperparams=hyperparams,
+            blob_model_pkl=blob_model_pkl,
+        )
+
+    @with_transaction
     def set_current_model(self, loop_id: int, model_id: int) -> None:
         owned = self.conn.execute(
             text("SELECT 1 FROM Model WHERE id = :mid AND loop_id = :lid"),

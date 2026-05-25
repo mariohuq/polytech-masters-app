@@ -86,6 +86,15 @@ class LoopRepository(abc.ABC):
         pass
 
     @abc.abstractmethod
+    def update_model(
+        self,
+        model_id: int,
+        hyperparams: dict[str, Any],
+        blob_model_pkl: bytes,
+    ) -> Model:
+        pass
+
+    @abc.abstractmethod
     def save_anomaly(
         self,
         loop_id: int,

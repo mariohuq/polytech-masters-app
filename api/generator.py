@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+import sys
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from data import Alert, AlertKind
 
 
 @dataclass(frozen=True)
@@ -34,6 +43,7 @@ class MockSeriesGenerator:
         self._plateau_left = 0
         self._plateau_value: np.ndarray | None = None
         self._step = 0
+        self._last_step_events: list[tuple[AlertKind, list[int]]] = []
 
     @staticmethod
     def _draw_config(rng: np.random.Generator) -> GeneratorConfig:
@@ -65,9 +75,14 @@ class MockSeriesGenerator:
         return asdict(self.config_from_seed(self.seed))
 
     def next_row(self) -> np.ndarray:
+        events: list[tuple[AlertKind, list[int]]] = []
+        all_idx = list(range(self.n_features))
+
         if self._plateau_left > 0 and self._plateau_value is not None:
             self._plateau_left -= 1
             self._step += 1
+            events.append(("glitch", all_idx))
+            self._last_step_events = events
             return self._plateau_value.copy()
 
         step = self._rng.normal(scale=self.step_sigma, size=self.n_features)
@@ -77,14 +92,72 @@ class MockSeriesGenerator:
             self._state = self._state + self._rng.normal(
                 scale=self.spike_scale, size=self.n_features
             )
+            events.append(("spike", all_idx))
 
         if self._rng.random() < self.plateau_prob:
             self._plateau_value = self._state.copy()
             self._plateau_left = self.plateau_len - 1
+            events.append(("glitch", all_idx))
 
         self._step += 1
+        self._last_step_events = events
         return self._state.copy()
 
     @property
     def step(self) -> int:
         return self._step
+
+    def generate_episode(
+        self,
+        n_steps: int,
+        sensor_names: list[str],
+        bounds: dict[str, tuple[float, float]] | None = None,
+        *,
+        t0: datetime | None = None,
+    ) -> tuple[np.ndarray, list[Alert]]:
+        """
+        Воспроизводимый офлайн-эпизод: матрица значений (T, F) и истинные алерты
+        по внедрённым в генератор событиям (spike, glitch/plateau, out-of-bound).
+        """
+        if n_steps < 1:
+            raise ValueError("n_steps must be >= 1")
+        t0 = t0 or datetime(2020, 1, 1)
+        bounds = bounds or {}
+        n_out = min(len(sensor_names), self.n_features)
+        values = np.zeros((n_steps, n_out), dtype=np.float32)
+        ground_truth: list[Alert] = []
+
+        for t in range(n_steps):
+            row = self.next_row()
+            values[t, :] = row[:n_out]
+            ts = t0 + timedelta(seconds=t)
+
+            for kind, indices in self._last_step_events:
+                for j in indices:
+                    if j < n_out:
+                        ground_truth.append(Alert(ts, sensor_names[j], kind))
+
+            for j in range(n_out):
+                name = sensor_names[j]
+                if name not in bounds:
+                    continue
+                lo, hi = bounds[name]
+                v = float(values[t, j])
+                if v < lo or v > hi:
+                    ground_truth.append(Alert(ts, name, "out-of-bound"))
+
+        return values, ground_truth
+
+    @classmethod
+    def episode_from_seed(
+        cls,
+        seed: int,
+        n_steps: int,
+        sensor_names: list[str],
+        bounds: dict[str, tuple[float, float]] | None = None,
+        *,
+        t0: datetime | None = None,
+    ) -> tuple[np.ndarray, list[Alert]]:
+        return cls(seed).generate_episode(
+            n_steps, sensor_names, bounds, t0=t0
+        )

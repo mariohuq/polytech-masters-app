@@ -1,7 +1,23 @@
 from collections import defaultdict
+from datetime import datetime
 from typing import Iterable
 
 from data import Alert, AlertKind, Timestamp
+
+
+def _to_tick_series(alerts: Iterable[Timestamp]) -> list[float]:
+    xs = list(alerts)
+    if not xs:
+        return []
+    if all(isinstance(x, (int, float)) for x in xs):
+        return [float(x) for x in xs]
+    if all(isinstance(x, datetime) for x in xs):
+        t0 = min(xs)
+        return [(x - t0).total_seconds() for x in xs]
+    raise TypeError(
+        "Timestamps must be all int/float ticks or all datetime, "
+        f"got mixed types: {type(xs[0])!r}"
+    )
 
 
 def _group_alerts(alerts: Iterable[Alert]) -> dict[tuple[str, AlertKind], list[Timestamp]]:
@@ -32,11 +48,24 @@ def match_inexact(alerts_true: Iterable[Timestamp], alerts_pred: Iterable[Timest
         - false_positives: ложные срабатывания (из выборки pred)
         - false_negatives: пропущенные аномалии (из выборки true)
     """
-    # Сортируем списки по времени для корректного линейного прохода
-    true_sorted: list[Timestamp] = sorted(list(alerts_true))
-    pred_sorted: list[Timestamp] = sorted(list(alerts_pred))
-    
-    tp_list: list[Timestamp] = []
+    true_raw = sorted(list(alerts_true))
+    pred_raw = sorted(list(alerts_pred))
+    if true_raw and pred_raw:
+        if isinstance(true_raw[0], datetime):
+            t0 = min(true_raw[0], pred_raw[0])
+            true_ticks = [(x - t0).total_seconds() for x in true_raw]
+            pred_ticks = [(x - t0).total_seconds() for x in pred_raw]
+        else:
+            true_ticks = [float(x) for x in true_raw]
+            pred_ticks = [float(x) for x in pred_raw]
+    else:
+        true_ticks = _to_tick_series(true_raw)
+        pred_ticks = _to_tick_series(pred_raw)
+
+    true_sorted = true_ticks
+    pred_sorted = pred_ticks
+
+    tp_list: list[float] = []
     
     # Чтобы эффективно понять, какие элементы НЕ совпали, 
     # будем хранить индексы успешно сопоставленных элементов
@@ -71,7 +100,17 @@ def match_inexact(alerts_true: Iterable[Timestamp], alerts_pred: Iterable[Timest
     # Собираем элементы, которые не нашли себе пару
     fp_list = [pred_sorted[i] for i in range(len(pred_sorted)) if i not in matched_pred_indices]
     fn_list = [true_sorted[i] for i in range(len(true_sorted)) if i not in matched_true_indices]
-    
+
+    if true_raw and isinstance(true_raw[0], datetime):
+        def _map_back(tick: float, source: list[Timestamp], ticks: list[float]) -> Timestamp:
+            idx = ticks.index(tick)
+            return source[idx]
+
+        tp_out = [_map_back(t, pred_raw, pred_ticks) for t in tp_list]
+        fp_out = [_map_back(t, pred_raw, pred_ticks) for t in fp_list]
+        fn_out = [_map_back(t, true_raw, true_ticks) for t in fn_list]
+        return tp_out, fp_out, fn_out
+
     return tp_list, fp_list, fn_list
 
 
@@ -122,3 +161,27 @@ def evaluate(
         }
         
     return metrics_map
+
+
+def aggregate_metrics(
+    metrics_map: dict[tuple[str, AlertKind], dict[str, float]],
+) -> dict[str, float]:
+    """Сводные TP/FP/FN, Precision, Recall и F1 по всем группам."""
+    tp = sum(m["TP"] for m in metrics_map.values())
+    fp = sum(m["FP"] for m in metrics_map.values())
+    fn = sum(m["FN"] for m in metrics_map.values())
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if (precision + recall) > 0
+        else 0.0
+    )
+    return {
+        "TP": float(tp),
+        "FP": float(fp),
+        "FN": float(fn),
+        "Precision": precision,
+        "Recall": recall,
+        "F1": f1,
+    }
