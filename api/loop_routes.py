@@ -111,13 +111,13 @@ def _default_hyperparams(sensors: list[SensorIn]) -> dict[str, Any]:
     return {
         "transformer": {"class": "high_pass", "params": {}},
         "models": {
-            "out-of-bound": {"class": "bounds", "params": {"bounds": bounds}},
+            "out-of-bound": {"class": "out-of-bound", "params": {"bounds": bounds}},
             "spike": {
-                "class": "robust_rolling_lookahead",
+                "class": "spike",
                 "params": {"window": 25, "sigma_cutoff": 3.0, "sensitivity": 1.5},
             },
             "glitch": {
-                "class": "probabilistic_stuck",
+                "class": "glitch",
                 "params": {
                     "window_size": 15,
                     "expected_noise": 0.3,

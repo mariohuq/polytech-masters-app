@@ -98,6 +98,65 @@ async def read_from_ws(source_uri) -> AsyncIterator[Observation]:
 
 
 
+@router.websocket("/api/ws/chart")
+async def ws_chart(
+    websocket: WebSocket,
+    loop_id: int = Query(...),
+):
+    await websocket.accept()
+    loop = get_loop_repo().get_loop(loop_id)
+    if loop is None:
+        await websocket.close(code=4404)
+        return
+    if loop.current_model is None:
+        await websocket.send_json({"error": "Текущая модель не задана"})
+        await websocket.close(code=4400)
+        return
+
+    infer = build_inferist(loop)
+    queue: asyncio.Queue[Observation | None] = asyncio.Queue(maxsize=200)
+
+    async def read_and_send_obs() -> None:
+        try:
+            async for obs in _observation_stream(loop_id):
+                await websocket.send_json({
+                    "type": "obs",
+                    "timestamp": obs.timestamp.isoformat(),
+                    "sensor_names": obs.sensor_names,
+                    "values": obs.values.tolist(),
+                })
+                await queue.put(obs)
+        finally:
+            await queue.put(None)
+
+    async def _from_queue() -> AsyncIterator[Observation]:
+        while True:
+            obs = await queue.get()
+            if obs is None:
+                return
+            yield obs
+
+    async def run_infer() -> None:
+        async for alert in infer(_from_queue()):
+            await websocket.send_json({
+                "type": "alert",
+                "timestamp": alert.timestamp.isoformat(),
+                "sensor": alert.sensorname,
+                "kind": alert.kind,
+            })
+
+    try:
+        await asyncio.gather(read_and_send_obs(), run_infer())
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        try:
+            await websocket.send_json({"error": str(e)})
+        except Exception:
+            pass
+        await websocket.close(code=1011)
+
+
 @router.websocket("/api/ws/alerts")
 async def ws_alerts(
     websocket: WebSocket,

@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type LoopDetail, grafanaTemplateUrl } from "../api/client";
+import LiveAlertChart from "../components/LiveAlertChart";
 
 export default function ContourDetailPage() {
   const { contourId } = useParams<{ contourId: string }>();
@@ -189,6 +190,16 @@ export default function ContourDetailPage() {
               </tbody>
             </table>
           </div>
+
+          {loop.current_model && (
+            <div className="card">
+              <h3>Live Graph</h3>
+              <LiveAlertChart
+                loopId={loopId}
+                sensorNames={loop.sensors.map((s) => s.id_str)}
+              />
+            </div>
+          )}
 
           <div className="card">
             <h3>Алерты за 24 ч</h3>
