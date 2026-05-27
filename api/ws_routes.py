@@ -138,9 +138,17 @@ async def ws_chart(
 
     async def run_infer() -> None:
         async for alert in infer(_from_queue()):
+            ts_str = alert.timestamp.isoformat()
+            get_loop_repo().save_anomaly(
+                loop_id=loop_id,
+                model_id=loop.current_model.id if loop.current_model else None,
+                sensor_id=alert.sensorname,
+                kind_str=alert.kind,
+                timestamp=ts_str,
+            )
             await websocket.send_json({
                 "type": "alert",
-                "timestamp": alert.timestamp.isoformat(),
+                "timestamp": ts_str,
                 "sensor": alert.sensorname,
                 "kind": alert.kind,
             })

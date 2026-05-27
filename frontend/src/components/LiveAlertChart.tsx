@@ -38,6 +38,7 @@ type AlertEntry = { t: number; sensor: string; kind: string };
 type Props = {
   loopId: number;
   sensorNames: string[];
+  onAlert?: (alert: { sensor: string; kind: string; timestamp: string }) => void;
 };
 
 function formatTime(t: number): string {
@@ -51,7 +52,7 @@ function formatTime(t: number): string {
   );
 }
 
-export default function LiveAlertChart({ loopId, sensorNames }: Props) {
+export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
   const [status, setStatus] = useState<"idle" | "live" | "error">("idle");
   const [wsError, setWsError] = useState<string | null>(null);
   const [points, setPoints] = useState<ObsPoint[]>([]);
@@ -95,10 +96,9 @@ export default function LiveAlertChart({ loopId, sensorNames }: Props) {
           });
         } else if (msg.type === "alert") {
           const t = Date.parse(msg.timestamp as string);
-          setAlerts((prev) => [
-            ...prev,
-            { t, sensor: msg.sensor as string, kind: msg.kind as string },
-          ]);
+          const entry = { t, sensor: msg.sensor as string, kind: msg.kind as string };
+          setAlerts((prev) => [...prev, entry]);
+          onAlert?.({ sensor: entry.sensor, kind: entry.kind, timestamp: msg.timestamp as string });
         }
       } catch {
         // ignore parse errors

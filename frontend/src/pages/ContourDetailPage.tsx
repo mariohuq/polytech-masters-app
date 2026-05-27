@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type LoopDetail, grafanaTemplateUrl } from "../api/client";
 import LiveAlertChart from "../components/LiveAlertChart";
@@ -10,6 +10,7 @@ export default function ContourDetailPage() {
   const [anomalies, setAnomalies] = useState<
     { id: number; sensor_id: string; kind: string; timestamp: string }[]
   >([]);
+  const liveAlertIdRef = useRef(-1);
   const [error, setError] = useState<string | null>(null);
   const [modelName, setModelName] = useState("");
   const [hyperJson, setHyperJson] = useState("{}");
@@ -34,6 +35,16 @@ export default function ContourDetailPage() {
     load();
     api.modelTemplate().then((t) => setHyperJson(JSON.stringify(t.hyperparameters, null, 2)));
   }, [load]);
+
+  const handleLiveAlert = useCallback(
+    (alert: { sensor: string; kind: string; timestamp: string }) => {
+      setAnomalies((prev) => [
+        { id: liveAlertIdRef.current--, sensor_id: alert.sensor, kind: alert.kind, timestamp: alert.timestamp },
+        ...prev,
+      ]);
+    },
+    [],
+  );
 
   async function addModel(e: FormEvent) {
     e.preventDefault();
@@ -197,6 +208,7 @@ export default function ContourDetailPage() {
               <LiveAlertChart
                 loopId={loopId}
                 sensorNames={loop.sensors.map((s) => s.id_str)}
+                onAlert={handleLiveAlert}
               />
             </div>
           )}
