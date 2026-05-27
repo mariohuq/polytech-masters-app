@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from api.deps import get_loop_repo, public_base_url
 from api.grafana_template import grafana_dashboard_stub
-from api.model_factory import MODEL_CLASS_COMPOSITE, fit_and_serialize
+from api.model_factory import MODEL_CLASS_COMPOSITE, serialize
 from loops.types import Sensor
 
 router = APIRouter(prefix="/api/loops", tags=["loops"])
@@ -238,7 +238,7 @@ def add_model(loop_id: int, body: AddModelBody) -> dict[str, Any]:
         )
 
     n_features = max(1, len(loop.sensors))
-    blob = fit_and_serialize(body.model_class, hyperparams, n_features)
+    blob = serialize(body.model_class, hyperparams, n_features)
     model = get_loop_repo().add_model(
         loop_id, body.ui_name, body.model_class, hyperparams, blob
     )

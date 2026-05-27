@@ -9,11 +9,12 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
+import websockets
 
 from api.deps import get_loop_repo
 from api.generator import MockSeriesGenerator
 from api.pipeline import build_inferist
-from data import Alert, Observation
+from data import Alert, Observation, ObservationSchema
 
 router = APIRouter(tags=["ws"])
 
@@ -74,6 +75,29 @@ def _alert_to_json(a: Alert) -> dict[str, Any]:
     }
 
 
+async def read_from_ws(source_uri) -> AsyncIterator[Observation]:
+    """
+    Consumes JSON data streamed to the FastAPI WebSocket endpoint 
+    and yields parsed Observation NamedTuples.
+    """
+    try:
+        async with websockets.connect(source_uri) as websocket:
+        # iter_json() handles the long-lived frame reading loop and clean disconnects safely
+            async for data in websocket:
+                # Validate payload schema
+                parsed_payload = ObservationSchema(**json.loads(data))
+                
+                # Map back to your target NamedTuple with the required NumPy array structure
+                yield Observation(
+                    timestamp=parsed_payload.timestamp,
+                    sensor_names=parsed_payload.sensor_names,
+                    values=np.array(parsed_payload.values, dtype=np.float64)
+                )
+    except WebSocketDisconnect:
+        pass
+
+
+
 @router.websocket("/api/ws/alerts")
 async def ws_alerts(
     websocket: WebSocket,
@@ -91,7 +115,8 @@ async def ws_alerts(
 
     try:
         infer = build_inferist(loop)
-        observations = _observation_stream(loop_id)
+        
+        observations: AsyncIterator[Observation] = read_from_ws(loop.source_uri)
 
         async def persist(alerts: AsyncIterator[Alert]) -> AsyncIterator[Alert]:
             async for alert in alerts:
@@ -100,9 +125,7 @@ async def ws_alerts(
                     model_id=loop.current_model.id if loop.current_model else None,
                     sensor_id=alert.sensorname,
                     kind_str=alert.kind,
-                    timestamp=alert.timestamp.isoformat()
-                    if hasattr(alert.timestamp, "isoformat")
-                    else None,
+                    timestamp=alert.timestamp.isoformat(),
                 )
                 yield alert
 

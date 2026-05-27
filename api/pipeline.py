@@ -46,7 +46,7 @@ def build_inferist(loop: Loop) -> Infer:
     if loop.current_model is None:
         raise ValueError("Текущая модель не задана")
 
-    detect: Detect = joblib.loads(loop.current_model.blob_model_pkl)
+    detect: Detect = joblib.load(loop.current_model.blob_model_pkl)
     registry = PklDetectRegistry(detect)
     buffer = FixedSizeBuffer(window_size=window_size, stride=stride)
     alert_filter = ChainFilter(*filters) if filters else ChainFilter()

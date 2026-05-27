@@ -25,12 +25,9 @@ from models import (
 MODEL_CLASS_COMPOSITE = "composite"
 
 _DETECTOR_BUILDERS: dict[str, type] = {
-    "bounds": BoundsDetector,
     "out-of-bound": BoundsDetector,
     "spike": RobustRollingOutlierLookahead,
-    "robust_rolling_lookahead": RobustRollingOutlierLookahead,
     "glitch": ProbabilisticStuckSignalDetector,
-    "probabilistic_stuck": ProbabilisticStuckSignalDetector,
 }
 
 
@@ -83,22 +80,8 @@ def build_detect(model_class: str, hyperparams: dict[str, Any]) -> Detect:
     return build_composite_detect(hyperparams)
 
 
-def fit_and_serialize(model_class: str, hyperparams: dict[str, Any], n_features: int) -> bytes:
-    """Лёгкий fit на синтетике, чтобы объект был готов к predict в CompositeDetect."""
+def serialize(model_class: str, hyperparams: dict[str, Any], n_features: int) -> bytes:
     detect = build_detect(model_class, hyperparams)
-    probe = np.random.randn(max(32, 64), max(1, n_features)).astype(np.float32)
-    from data import Window  # noqa: E402
-    from pandas import Timestamp, Timedelta  # noqa: E402
-
-    ts = [Timestamp("2020-01-01 00:00:00")]
-    for i in range(1, probe.shape[0]):
-        ts.append(ts[-1] + Timedelta(seconds=1))
-    window = Window(
-        timestamps=ts,
-        sensor_names=[f"s{i}" for i in range(probe.shape[1])],
-        values=probe,
-    )
-    list(detect(window))
     buf = io.BytesIO()
     joblib.dump(detect, buf)
     return buf.getvalue()
