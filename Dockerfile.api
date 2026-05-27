@@ -7,9 +7,9 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 # Слой 2: код приложения — при правках api/src не трогаем тяжёлые wheels
-COPY api ./api
-COPY src ./src
-RUN uv sync --frozen --no-dev
+# COPY api ./api
+# COPY src ./src
+# RUN uv sync --frozen --no-dev
 
 ENV PYTHONUNBUFFERED=1
 ENV DATABASE_URL=sqlite:////data/data.db
@@ -17,4 +17,4 @@ ENV PUBLIC_API_BASE=http://localhost:8765
 
 EXPOSE 8765
 
-CMD ["uv", "run", "uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8765"]
+CMD ["uv", "run", "uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8765", "--reload"]

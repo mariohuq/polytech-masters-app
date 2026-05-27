@@ -19,6 +19,8 @@ services:
       - "8765:8765"
     volumes:
       - ./data/db_data:/data
+      - ./api:/app/api
+      - ./src:/app/src
     environment:
       DATABASE_URL: sqlite:////data/data.db
       PUBLIC_API_BASE: http://localhost:8765

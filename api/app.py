@@ -93,7 +93,7 @@ async def mock_stream(
 ) -> StreamingResponse:
     async def events():
         async for payload in get_anomaly_stream_engine(seed):
-            yield f"data: {json.dumps(payload)}\n\n"
+            yield f"data: {payload.model_dump_json()}\n\n"
 
     return StreamingResponse(
         events(),

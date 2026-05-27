@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from api.deps import get_loop_repo, public_base_url
 from api.grafana_template import grafana_dashboard_stub
-from api.model_factory import MODEL_CLASS_COMPOSITE, fit_and_serialize
+from api.model_factory import MODEL_CLASS_COMPOSITE, serialize
 from api.synthetic_train import DEFAULT_TUNING_GRID, tune_hyperparameters
 from loops.types import Sensor
 
@@ -383,7 +383,7 @@ def train_model_on_synthetic(
 
     if body.persist:
         best = result["best_hyperparameters"]
-        blob = fit_and_serialize(model.model_class, best, max(1, len(sensor_names)))
+        blob = serialize(model.model_class, best, max(1, len(sensor_names)))
         get_loop_repo().update_model(model_id, best, blob)
 
     return {
