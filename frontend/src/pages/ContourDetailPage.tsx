@@ -228,7 +228,7 @@ export default function ContourDetailPage() {
           )}
 
           <div className="card">
-            <h3>Алерты за 24 ч (последние {MAX_ALERTS})</h3>
+            <h3>Алерты за 24 ч</h3>
             {anomalies.length === 0 && <p className="empty">Пока нет (запустите поток алертов).</p>}
             {anomalies.length > 0 && (
               <table>
