@@ -9,7 +9,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 # Слой 2: код приложения — при правках api/src не трогаем тяжёлые wheels
 # COPY api ./api
 # COPY src ./src
-# RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-dev
 
 ENV PYTHONUNBUFFERED=1
 ENV DATABASE_URL=sqlite:////data/data.db
