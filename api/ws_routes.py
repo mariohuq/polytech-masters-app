@@ -31,7 +31,7 @@ def _parse_seed_from_uri(uri: str) -> int | None:
 
 
 async def _mock_observations(
-    seed: int, sensor_names: list[str], sleep_s: float = 0.05
+    seed: int, sensor_names: list[str], sleep_s: float = 0.2
 ) -> AsyncIterator[Observation]:
     gen = MockSeriesGenerator(effective_mock_seed(seed))
     while True:

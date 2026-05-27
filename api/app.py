@@ -18,7 +18,7 @@ from data import ObservationSchema
 from models import DetectorKind, UnifiedAnomalyDetector, list_models
 
 # Параметры стрима (не влияют на воспроизводимость ряда — ряд задаёт только seed в генераторе)
-_STREAM_SLEEP_MS = 50.0
+_STREAM_SLEEP_MS = 200.0
 
 app = FastAPI(title="Polytech masters API", version="0.2.0")
 app.include_router(loop_router)
