@@ -13,6 +13,7 @@ import websockets
 
 from api.deps import get_loop_repo
 from api.generator import MockSeriesGenerator
+from api.mock_stream import effective_mock_seed
 from api.pipeline import build_inferist
 from data import Alert, Observation, ObservationSchema
 
@@ -31,8 +32,7 @@ def _parse_seed_from_uri(uri: str) -> int | None:
 async def _mock_observations(
     seed: int, sensor_names: list[str], sleep_s: float = 0.05
 ) -> AsyncIterator[Observation]:
-    gen = MockSeriesGenerator(seed)
-    step = 0
+    gen = MockSeriesGenerator(effective_mock_seed(seed))
     while True:
         row = gen.next_row()
         values = np.asarray(row, dtype=np.float32)
@@ -46,7 +46,6 @@ async def _mock_observations(
             sensor_names=sensor_names,
             values=values,
         )
-        step += 1
         if sleep_s > 0:
             await asyncio.sleep(sleep_s)
 

@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 
 from api.generator import MockSeriesGenerator
 from api.loop_routes import router as loop_router
+from api.mock_stream import effective_mock_seed
 from api.ws_routes import router as ws_router
 from data import ObservationSchema
 from models import DetectorKind, UnifiedAnomalyDetector, list_models
@@ -70,17 +71,16 @@ def mock_profile(seed: int = Query(..., description="Seed генератора")
 
 
 async def get_anomaly_stream_engine(seed: int) -> AsyncIterable[ObservationSchema]:
-    gen = MockSeriesGenerator(seed)
+    stream_seed = effective_mock_seed(seed)
+    gen = MockSeriesGenerator(stream_seed)
     sensor_names = [f"SENSOR-{i:03}" for i in range(1, gen.n_features + 1)]
-    # i = 0
+
     while True:
-        now = datetime.datetime.now()
         yield ObservationSchema(
-            timestamp=now, #  + datetime.timedelta(milliseconds=i * _STREAM_SLEEP_MS)
+            timestamp=datetime.datetime.now(),
             sensor_names=sensor_names,
             values=gen.next_row(),
         )
-        # i += 1
         if _STREAM_SLEEP_MS > 0:
             await asyncio.sleep(_STREAM_SLEEP_MS / 1000.0)
 
