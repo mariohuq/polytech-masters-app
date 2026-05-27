@@ -11,6 +11,7 @@ export default function ContourDetailPage() {
     { id: number; sensor_id: string; kind: string; timestamp: string }[]
   >([]);
   const liveAlertIdRef = useRef(-1);
+  const [freshIds, setFreshIds] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [modelName, setModelName] = useState("");
   const [hyperJson, setHyperJson] = useState("{}");
@@ -38,10 +39,19 @@ export default function ContourDetailPage() {
 
   const handleLiveAlert = useCallback(
     (alert: { sensor: string; kind: string; timestamp: string }) => {
+      const newId = liveAlertIdRef.current--;
       setAnomalies((prev) => [
-        { id: liveAlertIdRef.current--, sensor_id: alert.sensor, kind: alert.kind, timestamp: alert.timestamp },
+        { id: newId, sensor_id: alert.sensor, kind: alert.kind, timestamp: alert.timestamp },
         ...prev,
       ]);
+      setFreshIds((prev) => new Set(prev).add(newId));
+      setTimeout(() => {
+        setFreshIds((prev) => {
+          const next = new Set(prev);
+          next.delete(newId);
+          return next;
+        });
+      }, 1800);
     },
     [],
   );
@@ -227,7 +237,7 @@ export default function ContourDetailPage() {
                 </thead>
                 <tbody>
                   {anomalies.map((a) => (
-                    <tr key={a.id}>
+                    <tr key={a.id} className={freshIds.has(a.id) ? "alert-new" : undefined}>
                       <td className="mono">{a.timestamp}</td>
                       <td>{a.sensor_id}</td>
                       <td>

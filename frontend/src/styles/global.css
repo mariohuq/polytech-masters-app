@@ -393,3 +393,13 @@ tr:last-child td {
   align-items: end;
   margin-bottom: 0.5rem;
 }
+
+@keyframes alert-flash {
+  0%   { background: #fef08a; }
+  60%  { background: #fef08a; }
+  100% { background: transparent; }
+}
+
+tr.alert-new {
+  animation: alert-flash 1.8s ease-out forwards;
+}
