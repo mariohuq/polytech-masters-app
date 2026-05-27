@@ -30,6 +30,7 @@ const SENSOR_COLORS = [
 ];
 
 const MAX_POINTS = 150;
+const MAX_ALERTS = 50;
 
 type ObsPoint = { t: number } & Record<string, number>;
 type AlertEntry = { t: number; sensor: string; kind: string };
@@ -199,7 +200,10 @@ export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) 
         } else if (msg.type === "alert") {
           const t = Date.parse(msg.timestamp as string);
           const entry: AlertEntry = { t, sensor: msg.sensor as string, kind: msg.kind as string };
-          setAlerts((prev) => [...prev, entry]);
+          setAlerts((prev) => {
+            const next = [...prev, entry];
+            return next.length > MAX_ALERTS ? next.slice(-MAX_ALERTS) : next;
+          });
           onAlert?.({ sensor: entry.sensor, kind: entry.kind, timestamp: msg.timestamp as string });
         }
       } catch {

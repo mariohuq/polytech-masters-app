@@ -315,7 +315,9 @@ class SqliteLoopRepository(LoopRepository):
             )
 
     @with_transaction
-    def list_anomalies(self, loop_id: int, hours: int = 24) -> list[AnomalyRow]:
+    def list_anomalies(
+        self, loop_id: int, hours: int = 24, limit: int = 50
+    ) -> list[AnomalyRow]:
         rows = self.conn.execute(
             text("""
                 SELECT id, loop_id, model_id, sensor_id, timestamp, kind_str
@@ -323,9 +325,13 @@ class SqliteLoopRepository(LoopRepository):
                 WHERE loop_id = :loop_id
                   AND timestamp >= datetime('now', :offset)
                 ORDER BY timestamp DESC
-                LIMIT 500;
+                LIMIT :limit;
             """),
-            {"loop_id": loop_id, "offset": f"-{int(hours)} hours"},
+            {
+                "loop_id": loop_id,
+                "offset": f"-{int(hours)} hours",
+                "limit": int(limit),
+            },
         ).mappings().all()
         return [
             AnomalyRow(

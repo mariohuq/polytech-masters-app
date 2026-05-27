@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { api, type LoopDetail, grafanaTemplateUrl } from "../api/client";
 import LiveAlertChart from "../components/LiveAlertChart";
 
+const MAX_ALERTS = 50;
+
 export default function ContourDetailPage() {
   const { contourId } = useParams<{ contourId: string }>();
   const loopId = Number(contourId);
@@ -23,10 +25,10 @@ export default function ContourDetailPage() {
     try {
       const [l, a] = await Promise.all([
         api.getLoop(loopId),
-        api.listAnomalies(loopId, 24),
+        api.listAnomalies(loopId, 24, MAX_ALERTS),
       ]);
       setLoop(l);
-      setAnomalies(a.anomalies);
+      setAnomalies(a.anomalies.slice(0, MAX_ALERTS));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка");
     }
@@ -40,10 +42,12 @@ export default function ContourDetailPage() {
   const handleLiveAlert = useCallback(
     (alert: { sensor: string; kind: string; timestamp: string }) => {
       const newId = liveAlertIdRef.current--;
-      setAnomalies((prev) => [
-        { id: newId, sensor_id: alert.sensor, kind: alert.kind, timestamp: alert.timestamp },
-        ...prev,
-      ]);
+      setAnomalies((prev) =>
+        [
+          { id: newId, sensor_id: alert.sensor, kind: alert.kind, timestamp: alert.timestamp },
+          ...prev,
+        ].slice(0, MAX_ALERTS),
+      );
       setFreshIds((prev) => new Set(prev).add(newId));
       setTimeout(() => {
         setFreshIds((prev) => {
@@ -224,7 +228,7 @@ export default function ContourDetailPage() {
           )}
 
           <div className="card">
-            <h3>Алерты за 24 ч</h3>
+            <h3>Алерты за 24 ч (последние {MAX_ALERTS})</h3>
             {anomalies.length === 0 && <p className="empty">Пока нет (запустите поток алертов).</p>}
             {anomalies.length > 0 && (
               <table>

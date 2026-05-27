@@ -106,5 +106,7 @@ class LoopRepository(abc.ABC):
         pass
 
     @abc.abstractmethod
-    def list_anomalies(self, loop_id: int, hours: int = 24) -> list[AnomalyRow]:
+    def list_anomalies(
+        self, loop_id: int, hours: int = 24, limit: int = 50
+    ) -> list[AnomalyRow]:
         pass

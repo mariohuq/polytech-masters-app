@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from api.deps import get_loop_repo, public_base_url
@@ -289,11 +289,15 @@ def set_current(loop_id: int, body: SetCurrentBody) -> dict[str, Any]:
 
 
 @router.get("/{loop_id}/anomalies")
-def list_anomalies(loop_id: int, hours: int = 24) -> dict[str, Any]:
+def list_anomalies(
+    loop_id: int,
+    hours: int = 24,
+    limit: int = Query(50, ge=1, le=500, description="Макс. число последних алертов"),
+) -> dict[str, Any]:
     loop = get_loop_repo().get_loop(loop_id)
     if loop is None:
         raise HTTPException(404, "Контур не найден")
-    rows = get_loop_repo().list_anomalies(loop_id, hours=hours)
+    rows = get_loop_repo().list_anomalies(loop_id, hours=hours, limit=limit)
     return {
         "anomalies": [
             {

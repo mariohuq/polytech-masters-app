@@ -106,7 +106,7 @@ class FixedSizeBuffer(Buffer):
     """
     
     def __init__(self, window_size: int, stride: int=1):
-        assert window_size >= 1
+        assert window_size >= 1, f"window_size must be >= 1, got {window_size}"
         assert stride >= 1
         
         self.window_size = window_size

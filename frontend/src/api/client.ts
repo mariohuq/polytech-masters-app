@@ -89,10 +89,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ model_id: modelId }),
     }),
-  listAnomalies: (loopId: number, hours = 24) =>
+  listAnomalies: (loopId: number, hours = 24, limit = 50) =>
     request<{
       anomalies: { id: number; sensor_id: string; kind: string; timestamp: string }[];
-    }>(`/api/loops/${loopId}/anomalies?hours=${hours}`),
+    }>(`/api/loops/${loopId}/anomalies?hours=${hours}&limit=${limit}`),
 
   modelTemplate: () =>
     request<{ model_class: string; hyperparameters: Record<string, unknown> }>(
