@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -20,6 +20,13 @@ const ALERT_COLORS: Record<string, string> = {
   anomaly: "#a855f7",
 };
 
+const KIND_LABELS_RU: Record<string, string> = {
+  "out-of-bound": "выход за границы",
+  spike: "выброс",
+  glitch: "зависание",
+  anomaly: "аномалия",
+};
+
 const SENSOR_COLORS = [
   "#2563eb",
   "#059669",
@@ -31,7 +38,11 @@ const SENSOR_COLORS = [
 
 const MAX_POINTS = 150;
 const MAX_ALERTS = 50;
-const SYNC_MS = 250;
+/** Совпадает с интервалом mock-стрима (200 ms) — один тик на кадр графика и маркеров. */
+const SYNC_MS = 200;
+const CHART_HEIGHT = 220;
+const CHART_MARGIN = { top: 4, right: 20, left: 0, bottom: 4 };
+const CHART_Y_AXIS_WIDTH = 50;
 
 type SeriesPoint = { t: number; v: number };
 type AlertMark = { t: number; kind: string };
@@ -39,16 +50,19 @@ type AlertMark = { t: number; kind: string };
 type ChartStore = {
   series: Record<string, SeriesPoint[]>;
   alerts: Record<string, AlertMark[]>;
+  groundTruth: Record<string, AlertMark[]>;
 };
 
 function emptyStore(sensorNames: string[]): ChartStore {
   const series: Record<string, SeriesPoint[]> = {};
   const alerts: Record<string, AlertMark[]> = {};
+  const groundTruth: Record<string, AlertMark[]> = {};
   for (const name of sensorNames) {
     series[name] = [];
     alerts[name] = [];
+    groundTruth[name] = [];
   }
-  return { series, alerts };
+  return { series, alerts, groundTruth };
 }
 
 function pushPoint(arr: SeriesPoint[], t: number, v: number) {
@@ -89,6 +103,57 @@ function syncPoints(
   return changed ? out : prev;
 }
 
+function marksChanged(prev: AlertMark[] | undefined, next: AlertMark[]): boolean {
+  if (!prev || prev.length !== next.length) return true;
+  if (next.length === 0) return false;
+  const p = prev[prev.length - 1];
+  const n = next[next.length - 1];
+  return p.t !== n.t || p.kind !== n.kind;
+}
+
+function syncMarks(
+  prev: Record<string, AlertMark[]>,
+  store: ChartStore,
+  sensors: string[],
+  key: "alerts" | "groundTruth",
+): Record<string, AlertMark[]> {
+  let changed = false;
+  const out: Record<string, AlertMark[]> = { ...prev };
+  const bucket = key === "alerts" ? store.alerts : store.groundTruth;
+  for (const name of sensors) {
+    const next = bucket[name] ?? [];
+    if (!marksChanged(prev[name], next)) continue;
+    changed = true;
+    out[name] = [...next];
+  }
+  return changed ? out : prev;
+}
+
+function formatValue(v: number): string {
+  if (!Number.isFinite(v)) return "";
+  const abs = Math.abs(v);
+  if (abs >= 100) return v.toFixed(0);
+  if (abs >= 10) return v.toFixed(1);
+  return v.toFixed(2);
+}
+
+/** Диапазон Y для segment ReferenceLine (верх / середина / низ области значений). */
+function valueBand(points: SeriesPoint[]): { min: number; max: number; mid: number } {
+  if (points.length === 0) return { min: 0, max: 1, mid: 0.5 };
+  let min = points[0].v;
+  let max = points[0].v;
+  for (const p of points) {
+    if (p.v < min) min = p.v;
+    if (p.v > max) max = p.v;
+  }
+  if (min === max) {
+    const pad = Math.abs(min) > 1 ? Math.abs(min) * 0.1 : 1;
+    min -= pad;
+    max += pad;
+  }
+  return { min, max, mid: (min + max) / 2 };
+}
+
 function formatTime(t: number): string {
   const d = new Date(t);
   return (
@@ -100,20 +165,72 @@ function formatTime(t: number): string {
   );
 }
 
-function AlertKindLegend() {
+function AlertKindLegend({ showGroundTruth }: { showGroundTruth: boolean }) {
+  const kinds = ["glitch", "spike", "out-of-bound"] as const;
   return (
-    <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
-      {Object.entries(ALERT_COLORS).map(([kind, color]) => (
-        <span
-          key={kind}
-          style={{ display: "flex", alignItems: "center", gap: "0.3rem", fontSize: "0.78rem", color: "var(--muted)" }}
-        >
+    <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+      <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
+        {kinds.map((kind) => (
           <span
-            style={{ display: "inline-block", width: 14, height: 3, background: color, borderRadius: 2 }}
-          />
-          {kind}
+            key={kind}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.3rem",
+              fontSize: "0.78rem",
+              color: "var(--muted)",
+            }}
+          >
+            <span
+              style={{
+                display: "inline-block",
+                width: 14,
+                height: 3,
+                background: ALERT_COLORS[kind],
+                borderRadius: 2,
+              }}
+            />
+            {KIND_LABELS_RU[kind]}
+          </span>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", fontSize: "0.75rem", color: "var(--muted)" }}>
+        <span>
+          <span style={{ display: "inline-block", width: 14, height: 0, borderTop: "2px dashed var(--text)", marginRight: 4, verticalAlign: "middle" }} />
+          модель
         </span>
-      ))}
+        {showGroundTruth && (
+          <>
+            <span>
+              <span
+                style={{
+                  display: "inline-block",
+                  width: 14,
+                  height: 6,
+                  borderLeft: "2px solid var(--text)",
+                  marginRight: 4,
+                  verticalAlign: "middle",
+                }}
+              />
+              истина — верх
+            </span>
+            <span>
+              <span
+                style={{
+                  display: "inline-block",
+                  width: 14,
+                  height: 6,
+                  borderLeft: "2px dashed var(--text)",
+                  marginRight: 4,
+                  verticalAlign: "middle",
+                  opacity: 0.75,
+                }}
+              />
+              модель — низ
+            </span>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -123,13 +240,26 @@ type SensorRechartsProps = {
   color: string;
   points: SeriesPoint[];
   alerts: AlertMark[];
+  groundTruth: AlertMark[];
+  showGroundTruth: boolean;
 };
 
 const SensorRecharts = memo(
-  function SensorRecharts({ sensorName, color, points, alerts }: SensorRechartsProps) {
+  function SensorRecharts({
+    sensorName,
+    color,
+    points,
+    alerts,
+    groundTruth,
+    showGroundTruth,
+  }: SensorRechartsProps) {
     const tMin = points[0]?.t ?? 0;
     const tMax = points[points.length - 1]?.t ?? 0;
     const visibleAlerts = alerts.filter((a) => a.t >= tMin && a.t <= tMax);
+    const visibleTruth = showGroundTruth
+      ? groundTruth.filter((a) => a.t >= tMin && a.t <= tMax)
+      : [];
+    const band = useMemo(() => valueBand(points), [points]);
 
     return (
       <div className="sensor-chart" style={{ marginBottom: "1rem" }}>
@@ -148,15 +278,17 @@ const SensorRecharts = memo(
             />
             {sensorName}
           </span>
-          {visibleAlerts.length > 0 && (
+          {(visibleAlerts.length > 0 || visibleTruth.length > 0) && (
             <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-              {visibleAlerts.length} алерт{visibleAlerts.length === 1 ? "" : "а"}
+              {visibleAlerts.length > 0 && `${visibleAlerts.length} модель`}
+              {visibleAlerts.length > 0 && visibleTruth.length > 0 && " · "}
+              {visibleTruth.length > 0 && `${visibleTruth.length} истина`}
             </span>
           )}
         </div>
 
-        <ResponsiveContainer width="100%" height={220}>
-          <LineChart data={points} margin={{ top: 4, right: 20, left: 0, bottom: 4 }}>
+        <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+          <LineChart data={points} margin={CHART_MARGIN}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
             <XAxis
               dataKey="t"
@@ -167,7 +299,11 @@ const SensorRecharts = memo(
               tick={{ fontSize: 11, fill: "var(--muted)" }}
               tickCount={6}
             />
-            <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} width={50} />
+            <YAxis
+              tick={{ fontSize: 11, fill: "var(--muted)" }}
+              tickFormatter={formatValue}
+              width={CHART_Y_AXIS_WIDTH}
+            />
             <Tooltip
               labelFormatter={(v) => formatTime(v as number)}
               formatter={(v) => [(v as number).toFixed(4), sensorName]}
@@ -188,22 +324,55 @@ const SensorRecharts = memo(
               strokeWidth={1.5}
               connectNulls
             />
-            {visibleAlerts.map((a) => (
-              <ReferenceLine
-                key={`${a.t}-${a.kind}`}
-                x={a.t}
-                ifOverflow="extendDomain"
-                stroke={ALERT_COLORS[a.kind] ?? "#94a3b8"}
-                strokeDasharray="4 3"
-                strokeWidth={1.5}
-              />
-            ))}
+            {showGroundTruth &&
+              visibleTruth.map((a) => (
+                <ReferenceLine
+                  key={`gt-${a.t}-${a.kind}`}
+                  ifOverflow="hidden"
+                  segment={[
+                    { x: a.t, y: band.max },
+                    { x: a.t, y: band.mid },
+                  ]}
+                  stroke={ALERT_COLORS[a.kind] ?? "#94a3b8"}
+                  strokeWidth={2.5}
+                />
+              ))}
+            {visibleAlerts.map((a) =>
+              showGroundTruth ? (
+                <ReferenceLine
+                  key={`pred-${a.t}-${a.kind}`}
+                  ifOverflow="hidden"
+                  segment={[
+                    { x: a.t, y: band.mid },
+                    { x: a.t, y: band.min },
+                  ]}
+                  stroke={ALERT_COLORS[a.kind] ?? "#94a3b8"}
+                  strokeDasharray="5 4"
+                  strokeWidth={1.5}
+                  strokeOpacity={0.85}
+                />
+              ) : (
+                <ReferenceLine
+                  key={`pred-${a.t}-${a.kind}`}
+                  x={a.t}
+                  ifOverflow="hidden"
+                  stroke={ALERT_COLORS[a.kind] ?? "#94a3b8"}
+                  strokeDasharray="5 4"
+                  strokeWidth={1.5}
+                  strokeOpacity={0.85}
+                />
+              ),
+            )}
           </LineChart>
         </ResponsiveContainer>
       </div>
     );
   },
-  (prev, next) => prev.points === next.points && prev.alerts === next.alerts,
+  (prev, next) =>
+    prev.points === next.points &&
+    prev.alerts === next.alerts &&
+    prev.groundTruth === next.groundTruth &&
+    prev.showGroundTruth === next.showGroundTruth,
 );
 
 type Props = {
@@ -218,6 +387,8 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
   const [hasData, setHasData] = useState(false);
   const [pointsBySensor, setPointsBySensor] = useState<Record<string, SeriesPoint[]>>({});
   const [alertsBySensor, setAlertsBySensor] = useState<Record<string, AlertMark[]>>({});
+  const [groundTruthBySensor, setGroundTruthBySensor] = useState<Record<string, AlertMark[]>>({});
+  const [showGroundTruth, setShowGroundTruth] = useState(true);
 
   const wsRef = useRef<WebSocket | null>(null);
   const storeRef = useRef<ChartStore>(emptyStore(sensorNames));
@@ -233,6 +404,7 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
     hasDataRef.current = false;
     setPointsBySensor({});
     setAlertsBySensor({});
+    setGroundTruthBySensor({});
   }, [sensorsKey]);
 
   const stop = useCallback(() => {
@@ -248,6 +420,7 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
     hasDataRef.current = false;
     setPointsBySensor({});
     setAlertsBySensor({});
+    setGroundTruthBySensor({});
     storeRef.current = emptyStore(sensors);
 
     const url = `${WS_BASE}/api/ws/chart?loop_id=${loopId}`;
@@ -273,6 +446,13 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
             const arr = store.series[name] ?? (store.series[name] = []);
             pushPoint(arr, t, values[i] ?? 0);
           });
+          const gt = msg.ground_truth as { sensor: string; kind: string }[] | undefined;
+          if (gt?.length) {
+            for (const mark of gt) {
+              const arr = store.groundTruth[mark.sensor] ?? (store.groundTruth[mark.sensor] = []);
+              pushAlert(arr, { t, kind: mark.kind });
+            }
+          }
           if (!hasDataRef.current) {
             hasDataRef.current = true;
             setHasData(true);
@@ -283,10 +463,6 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
           const kind = msg.kind as string;
           const arr = store.alerts[sensor] ?? (store.alerts[sensor] = []);
           pushAlert(arr, { t, kind });
-          setAlertsBySensor((prev) => ({
-            ...prev,
-            [sensor]: [...arr],
-          }));
           onAlertRef.current?.({
             sensor,
             kind,
@@ -311,9 +487,14 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
 
   useEffect(() => {
     if (status !== "live") return;
-    const id = window.setInterval(() => {
-      setPointsBySensor((prev) => syncPoints(prev, storeRef.current, sensors));
-    }, SYNC_MS);
+    const tick = () => {
+      const store = storeRef.current;
+      setPointsBySensor((prev) => syncPoints(prev, store, sensors));
+      setAlertsBySensor((prev) => syncMarks(prev, store, sensors, "alerts"));
+      setGroundTruthBySensor((prev) => syncMarks(prev, store, sensors, "groundTruth"));
+    };
+    tick();
+    const id = window.setInterval(tick, SYNC_MS);
     return () => window.clearInterval(id);
   }, [status, sensorsKey, sensors]);
 
@@ -322,8 +503,26 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
   return (
     <div>
       <div className="flex-between" style={{ marginBottom: "1rem" }}>
-        <AlertKindLegend />
-        <div className="row-actions">
+        <AlertKindLegend showGroundTruth={showGroundTruth} />
+        <div className="row-actions" style={{ gap: "0.75rem", alignItems: "center" }}>
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              fontSize: "0.82rem",
+              color: "var(--muted)",
+              cursor: "pointer",
+              userSelect: "none",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={showGroundTruth}
+              onChange={(e) => setShowGroundTruth(e.target.checked)}
+            />
+            Истинные метки
+          </label>
           {status === "live" && <span className="badge ok">live</span>}
           {status === "live" ? (
             <button type="button" className="btn btn-danger btn-sm" onClick={stop}>
@@ -353,6 +552,8 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
             color={SENSOR_COLORS[i % SENSOR_COLORS.length]}
             points={pointsBySensor[name] ?? []}
             alerts={alertsBySensor[name] ?? []}
+            groundTruth={groundTruthBySensor[name] ?? []}
+            showGroundTruth={showGroundTruth}
           />
         ))
       )}

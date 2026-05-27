@@ -16,7 +16,7 @@ from api.deps import get_loop_repo
 from api.generator import MockSeriesGenerator
 from api.mock_stream import effective_mock_seed
 from api.pipeline import build_inferist
-from data import Alert, Observation, ObservationSchema
+from data import Alert, AlertKind, Observation, ObservationSchema
 
 router = APIRouter(tags=["ws"])
 
@@ -30,9 +30,20 @@ def _parse_seed_from_uri(uri: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def _sensor_bounds(loop) -> dict[str, tuple[float, float]]:
+    bounds: dict[str, tuple[float, float]] = {}
+    for s in loop.sensors:
+        if s.low is not None and s.high is not None:
+            bounds[s.id_str] = (float(s.low), float(s.high))
+    return bounds
+
+
 async def _mock_observations(
-    seed: int, sensor_names: list[str], sleep_s: float = 0.2
-) -> AsyncIterator[Observation]:
+    seed: int,
+    sensor_names: list[str],
+    bounds: dict[str, tuple[float, float]] | None = None,
+    sleep_s: float = 0.2,
+) -> AsyncIterator[tuple[Observation, list[tuple[str, AlertKind]]]]:
     gen = MockSeriesGenerator(effective_mock_seed(seed))
     while True:
         row = gen.next_row()
@@ -42,16 +53,22 @@ async def _mock_observations(
         elif len(sensor_names) > values.shape[0]:
             pad = np.zeros(len(sensor_names) - values.shape[0], dtype=np.float32)
             values = np.concatenate([values, pad])
-        yield Observation(
-            timestamp=datetime.now(),
-            sensor_names=sensor_names,
-            values=values,
+        gt = gen.step_ground_truth(sensor_names, values, bounds)
+        yield (
+            Observation(
+                timestamp=datetime.now(),
+                sensor_names=sensor_names,
+                values=values,
+            ),
+            gt,
         )
         if sleep_s > 0:
             await asyncio.sleep(sleep_s)
 
 
-async def _observation_stream(loop_id: int) -> AsyncIterator[Observation]:
+async def _observation_stream(
+    loop_id: int,
+) -> AsyncIterator[tuple[Observation, list[tuple[str, AlertKind]]]]:
     loop = get_loop_repo().get_loop(loop_id)
     if loop is None:
         raise HTTPException(404, "Контур не найден")
@@ -63,8 +80,9 @@ async def _observation_stream(loop_id: int) -> AsyncIterator[Observation]:
     names = [s.id_str for s in loop.sensors] or [
         f"s{i}" for i in range(MockSeriesGenerator(int(seed)).n_features)
     ]
-    async for obs in _mock_observations(int(seed), names):
-        yield obs
+    bounds = _sensor_bounds(loop)
+    async for frame in _mock_observations(int(seed), names, bounds):
+        yield frame
 
 
 def _alert_to_json(a: Alert) -> dict[str, Any]:
@@ -152,13 +170,18 @@ async def ws_chart(
     infer_task = asyncio.create_task(run_infer())
 
     try:
-        async for obs in _observation_stream(loop_id):
-            await websocket.send_json({
+        async for obs, ground_truth in _observation_stream(loop_id):
+            payload: dict[str, Any] = {
                 "type": "obs",
                 "timestamp": obs.timestamp.isoformat(),
                 "sensor_names": obs.sensor_names,
                 "values": obs.values.tolist(),
-            })
+            }
+            if ground_truth:
+                payload["ground_truth"] = [
+                    {"sensor": sensor, "kind": kind} for sensor, kind in ground_truth
+                ]
+            await websocket.send_json(payload)
             try:
                 queue.put_nowait(obs)
             except asyncio.QueueFull:

@@ -50,6 +50,7 @@ class MockSeriesGenerator:
         self._plateau_value: np.ndarray | None = None
         self._step = 0
         self._last_step_events: list[tuple[AlertKind, list[int]]] = []
+        self._oob_active: set[str] = set()
 
     @staticmethod
     def _draw_config(rng: np.random.Generator) -> GeneratorConfig:
@@ -90,7 +91,6 @@ class MockSeriesGenerator:
         if self._plateau_left > 0 and self._plateau_value is not None:
             self._plateau_left -= 1
             self._step += 1
-            events.append(("glitch", all_idx))
             self._last_step_events = events
             return self._clamp(self._plateau_value.copy())
 
@@ -118,6 +118,40 @@ class MockSeriesGenerator:
     def step(self) -> int:
         return self._step
 
+    def step_ground_truth(
+        self,
+        sensor_names: list[str],
+        values: np.ndarray,
+        bounds: dict[str, tuple[float, float]] | None = None,
+    ) -> list[tuple[str, AlertKind]]:
+        """
+        Метки на текущем такте: начало зависания (glitch), выброс (spike),
+        первый выход за границы (out-of-bound).
+        """
+        labels: list[tuple[str, AlertKind]] = []
+        n_out = min(len(sensor_names), int(values.shape[0]))
+
+        for kind, indices in self._last_step_events:
+            for j in indices:
+                if j < n_out:
+                    labels.append((sensor_names[j], kind))
+
+        if bounds:
+            for j in range(n_out):
+                name = sensor_names[j]
+                if name not in bounds:
+                    continue
+                lo, hi = bounds[name]
+                v = float(values[j])
+                out = v < lo or v > hi
+                if out and name not in self._oob_active:
+                    self._oob_active.add(name)
+                    labels.append((name, "out-of-bound"))
+                elif not out and name in self._oob_active:
+                    self._oob_active.discard(name)
+
+        return labels
+
     def generate_episode(
         self,
         n_steps: int,
@@ -142,20 +176,8 @@ class MockSeriesGenerator:
             row = self.next_row()
             values[t, :] = row[:n_out]
             ts = t0 + timedelta(seconds=t)
-
-            for kind, indices in self._last_step_events:
-                for j in indices:
-                    if j < n_out:
-                        ground_truth.append(Alert(ts, sensor_names[j], kind))
-
-            for j in range(n_out):
-                name = sensor_names[j]
-                if name not in bounds:
-                    continue
-                lo, hi = bounds[name]
-                v = float(values[t, j])
-                if v < lo or v > hi:
-                    ground_truth.append(Alert(ts, name, "out-of-bound"))
+            for name, kind in self.step_ground_truth(sensor_names, row[:n_out], bounds):
+                ground_truth.append(Alert(ts, name, kind))
 
         return values, ground_truth
 
