@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
-from typing import Any
+from typing import Any, AsyncIterable
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -13,12 +14,11 @@ from api.generator import MockSeriesGenerator
 from api.loop_routes import router as loop_router
 from api.registry_routes import router as registry_router
 from api.ws_routes import router as ws_router
+from data import ObservationSchema
 from models import DetectorKind, UnifiedAnomalyDetector, list_models
 
 # Параметры стрима (не влияют на воспроизводимость ряда — ряд задаёт только seed в генераторе)
-_STREAM_WARMUP = 64
 _STREAM_SLEEP_MS = 50.0
-_STREAM_MAX_BUFFER = 512
 
 app = FastAPI(title="Polytech masters API", version="0.2.0")
 app.include_router(loop_router)
@@ -71,52 +71,18 @@ def mock_profile(seed: int = Query(..., description="Seed генератора")
     return MockSeriesGenerator.config_from_seed(seed).__dict__
 
 
-async def get_anomaly_stream_engine(seed: int):
+async def get_anomaly_stream_engine(seed: int) -> AsyncIterable[ObservationSchema]:
     gen = MockSeriesGenerator(seed)
-    kinds = list_models()
-    model = kinds[seed % len(kinds)]
-    est_params: dict[str, Any] = {}
-    if model == "bounds":
-        est_params["bounds"] = {
-            str(i): (-50.0 - i, 50.0 + i) for i in range(gen.n_features)
-        }
-    det = UnifiedAnomalyDetector(model, estimator_params=est_params)
-
-    buf: list[np.ndarray] = []
-    fit_done = False
-
-    yield {"phase": "started", "seed": seed, "generator": gen.describe(), "model": model}
-
+    sensor_names = [f"SENSOR-{i:03}" for i in range(1, gen.n_features + 1)]
+    # i = 0
     while True:
-        buf.append(gen.next_row())
-        if len(buf) > _STREAM_MAX_BUFFER:
-            buf.pop(0)
-
-        if len(buf) < _STREAM_WARMUP:
-            if _STREAM_SLEEP_MS > 0:
-                await asyncio.sleep(_STREAM_SLEEP_MS / 1000.0)
-            continue
-
-        x = np.asarray(buf, dtype=float)
-        if not fit_done:
-            det.fit(x)
-            fit_done = True
-            yield {"phase": "ready", "seed": seed, "n_rows": len(buf)}
-
-        proba = det.predict_proba(x)
-        pred = det.predict(x)
-        last = len(buf) - 1
-
-        yield {
-            "phase": "sample",
-            "seed": seed,
-            "t": gen.step - 1,
-            "n_rows": len(buf),
-            "x": buf[last].tolist(),
-            "proba": proba[last].tolist(),
-            "predict": pred[last].tolist(),
-        }
-
+        now = datetime.datetime.now()
+        yield ObservationSchema(
+            timestamp=now, #  + datetime.timedelta(milliseconds=i * _STREAM_SLEEP_MS)
+            sensor_names=sensor_names,
+            values=gen.next_row(),
+        )
+        # i += 1
         if _STREAM_SLEEP_MS > 0:
             await asyncio.sleep(_STREAM_SLEEP_MS / 1000.0)
 
@@ -144,6 +110,6 @@ async def mock_stream_ws(
     await websocket.accept()
     try:
         async for payload in get_anomaly_stream_engine(seed):
-            await websocket.send_json(payload)
+            await websocket.send_json(payload.model_dump_json())
     except WebSocketDisconnect:
         pass

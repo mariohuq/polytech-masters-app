@@ -252,7 +252,7 @@ def add_model(loop_id: int, body: AddModelBody) -> dict[str, Any]:
         )
 
     n_features = max(1, len(loop.sensors))
-    blob = fit_and_serialize(body.model_class, hyperparams, n_features)
+    blob = serialize(body.model_class, hyperparams, n_features)
     model = get_loop_repo().add_model(
         loop_id, body.ui_name, body.model_class, hyperparams, blob
     )
