@@ -88,8 +88,9 @@ class MockSeriesGenerator:
         step = self._rng.normal(scale=self.step_sigma, size=self.n_features)
         self._state = self._state + step
 
+        output = self._state.copy()
         if self._rng.random() < self.spike_prob:
-            self._state = self._state + self._rng.normal(
+            output = output + self._rng.normal(
                 scale=self.spike_scale, size=self.n_features
             )
             events.append(("spike", all_idx))
@@ -101,7 +102,7 @@ class MockSeriesGenerator:
 
         self._step += 1
         self._last_step_events = events
-        return self._state.copy()
+        return output
 
     @property
     def step(self) -> int:
