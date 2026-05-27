@@ -15,8 +15,8 @@ export default function ContoursPage() {
   const [windowSize, setWindowSize] = useState(50);
   const [stride, setStride] = useState(2);
   const [sensors, setSensors] = useState<SensorIn[]>([
-    { id_str: "T1", low: 0, high: 100 },
-    { id_str: "P1", low: -1, high: 10 },
+    { id_str: "T1", low: -30, high: 30 },
+    { id_str: "P1", low: -30, high: 30 },
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [createdUrls, setCreatedUrls] = useState<Record<string, string> | null>(null);

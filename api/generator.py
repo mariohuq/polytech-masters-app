@@ -13,6 +13,10 @@ if str(_SRC) not in sys.path:
 
 from data import Alert, AlertKind
 
+# Диапазон значений mock-ряда (по умолчанию крупнее, чем N(0,1) random walk).
+MOCK_VALUE_MIN = -30.0
+MOCK_VALUE_MAX = 30.0
+
 
 @dataclass(frozen=True)
 class GeneratorConfig:
@@ -39,7 +43,9 @@ class MockSeriesGenerator:
         self.plateau_len = cfg.plateau_len
 
         self._rng = rng
-        self._state = self._rng.normal(size=self.n_features)
+        self._state = self._rng.uniform(
+            MOCK_VALUE_MIN * 0.5, MOCK_VALUE_MAX * 0.5, size=self.n_features
+        )
         self._plateau_left = 0
         self._plateau_value: np.ndarray | None = None
         self._step = 0
@@ -50,9 +56,9 @@ class MockSeriesGenerator:
         return GeneratorConfig(
             seed=-1,
             n_features=2 + int(rng.integers(0, 3)),
-            step_sigma=float(rng.uniform(0.03, 0.08)),
+            step_sigma=float(rng.uniform(0.4, 1.2)),
             spike_prob=float(rng.uniform(0.01, 0.04)),
-            spike_scale=float(rng.uniform(2.0, 4.0)),
+            spike_scale=float(rng.uniform(5.0, 12.0)),
             plateau_prob=float(rng.uniform(0.005, 0.02)),
             plateau_len=int(rng.integers(15, 40)),
         )
@@ -74,6 +80,9 @@ class MockSeriesGenerator:
     def describe(self) -> dict:
         return asdict(self.config_from_seed(self.seed))
 
+    def _clamp(self, values: np.ndarray) -> np.ndarray:
+        return np.clip(values, MOCK_VALUE_MIN, MOCK_VALUE_MAX)
+
     def next_row(self) -> np.ndarray:
         events: list[tuple[AlertKind, list[int]]] = []
         all_idx = list(range(self.n_features))
@@ -83,15 +92,16 @@ class MockSeriesGenerator:
             self._step += 1
             events.append(("glitch", all_idx))
             self._last_step_events = events
-            return self._plateau_value.copy()
+            return self._clamp(self._plateau_value.copy())
 
         step = self._rng.normal(scale=self.step_sigma, size=self.n_features)
-        self._state = self._state + step
+        self._state = self._clamp(self._state + step)
 
         output = self._state.copy()
         if self._rng.random() < self.spike_prob:
-            output = output + self._rng.normal(
-                scale=self.spike_scale, size=self.n_features
+            output = self._clamp(
+                output
+                + self._rng.normal(scale=self.spike_scale, size=self.n_features)
             )
             events.append(("spike", all_idx))
 
@@ -102,7 +112,7 @@ class MockSeriesGenerator:
 
         self._step += 1
         self._last_step_events = events
-        return output
+        return self._clamp(output)
 
     @property
     def step(self) -> int:
