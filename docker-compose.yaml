@@ -41,11 +41,18 @@ services:
   ui:
     build:
       context: .
-      dockerfile: Dockerfile.ui
+      dockerfile: Dockerfile.ui.dev
     container_name: polytech-ui
     restart: unless-stopped
     ports:
-      - "5173:80"
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - ui_node_modules:/app/node_modules
+    environment:
+      VITE_PROXY_TARGET: http://api:8765
+      CHOKIDAR_USEPOLLING: "true"
+      VITE_API_BASE: ""
     depends_on:
       api:
         condition: service_healthy
@@ -81,3 +88,4 @@ services:
 
 volumes:
   grafana_storage: {}
+  ui_node_modules: {}

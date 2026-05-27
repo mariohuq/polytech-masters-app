@@ -4,6 +4,16 @@ React + Vite + TypeScript. Админка registry и просмотр mock-ст
 
 ## Запуск
 
+### Docker Compose (из корня репозитория)
+
+```bash
+docker compose up --build
+```
+
+Сервис `ui` монтирует `./frontend` и запускает Vite с HMR на http://localhost:5173. Прокси API: `http://api:8765` внутри сети compose.
+
+### Локально
+
 В одном терминале — API:
 
 ```bash

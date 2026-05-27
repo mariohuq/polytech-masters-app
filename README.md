@@ -27,7 +27,7 @@ docker compose up --build
 
 | Сервис | URL |
 |--------|-----|
-| UI (админка контуров) | http://localhost:5173 |
+| UI (админка контуров, Vite HMR) | http://localhost:5173 |
 | API / Swagger | http://localhost:8765/docs |
 | Grafana | http://localhost:3000 |
 | SQLite Web | http://localhost:8080 |
@@ -37,6 +37,10 @@ Mock-стрим (WebSocket для Grafana):
 ```
 ws://host.docker.internal:8765/mock/ws/stream?seed=42
 ```
+
+В Docker исходники `frontend/` смонтированы в контейнер `ui` — правки в React/TS подхватываются без пересборки образа.
+
+Продакшен-сборка UI (nginx): `docker build -f Dockerfile.ui -t polytech-ui .`
 
 Локально без Docker: `uv run uvicorn ...` + `cd frontend && npm run dev` (см. `frontend/README.md`).
 
