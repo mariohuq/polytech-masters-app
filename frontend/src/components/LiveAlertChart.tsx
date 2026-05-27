@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CartesianGrid,
-  Legend,
   Line,
   LineChart,
   ReferenceLine,
@@ -52,6 +51,109 @@ function formatTime(t: number): string {
   );
 }
 
+// ── Legend for alert kinds ────────────────────────────────────────────────────
+
+function AlertKindLegend() {
+  return (
+    <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
+      {Object.entries(ALERT_COLORS).map(([kind, color]) => (
+        <span
+          key={kind}
+          style={{ display: "flex", alignItems: "center", gap: "0.3rem", fontSize: "0.78rem", color: "var(--muted)" }}
+        >
+          <span
+            style={{ display: "inline-block", width: 14, height: 3, background: color, borderRadius: 2, flexShrink: 0 }}
+          />
+          {kind}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// ── Single sensor chart ───────────────────────────────────────────────────────
+
+type SensorChartProps = {
+  sensorName: string;
+  color: string;
+  points: ObsPoint[];
+  alerts: AlertEntry[];
+};
+
+function SensorChart({ sensorName, color, points, alerts }: SensorChartProps) {
+  const tMin = points.at(0)?.t ?? 0;
+  const tMax = points.at(-1)?.t ?? 0;
+  const visible = alerts.filter((a) => a.t >= tMin && a.t <= tMax);
+
+  return (
+    <div style={{ marginBottom: "1rem" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.35rem" }}>
+        <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)" }}>
+          <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: "50%", background: color, marginRight: "0.4rem", verticalAlign: "middle" }} />
+          {sensorName}
+        </span>
+        {visible.length > 0 && (
+          <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+            {visible.length} алерт{visible.length === 1 ? "" : "а"}
+          </span>
+        )}
+      </div>
+
+      <ResponsiveContainer width="100%" height={220}>
+        <LineChart data={points} margin={{ top: 4, right: 20, left: 0, bottom: 4 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+          <XAxis
+            dataKey="t"
+            type="number"
+            scale="time"
+            domain={["dataMin", "dataMax"]}
+            tickFormatter={formatTime}
+            tick={{ fontSize: 11, fill: "var(--muted)" }}
+            tickCount={6}
+          />
+          <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} width={50} />
+          <Tooltip
+            labelFormatter={(v) => formatTime(v as number)}
+            formatter={(v) => [(v as number).toFixed(4), sensorName]}
+            contentStyle={{
+              fontSize: "0.82rem",
+              borderRadius: 8,
+              border: "1px solid var(--border)",
+              background: "var(--surface)",
+            }}
+          />
+          <Line
+            type="monotone"
+            dataKey={sensorName}
+            stroke={color}
+            dot={false}
+            isAnimationActive={false}
+            strokeWidth={1.5}
+            connectNulls
+          />
+          {visible.map((a, i) => (
+            <ReferenceLine
+              key={`${a.t}-${i}`}
+              x={a.t}
+              stroke={ALERT_COLORS[a.kind] ?? "#94a3b8"}
+              strokeDasharray="4 3"
+              strokeWidth={1.5}
+              label={{
+                value: a.kind === "out-of-bound" ? "OOB" : a.kind.slice(0, 3),
+                position: "top",
+                fontSize: 10,
+                fill: ALERT_COLORS[a.kind] ?? "#94a3b8",
+              }}
+            />
+          ))}
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+// ── Main component ────────────────────────────────────────────────────────────
+
 export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
   const [status, setStatus] = useState<"idle" | "live" | "error">("idle");
   const [wsError, setWsError] = useState<string | null>(null);
@@ -96,7 +198,7 @@ export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) 
           });
         } else if (msg.type === "alert") {
           const t = Date.parse(msg.timestamp as string);
-          const entry = { t, sensor: msg.sensor as string, kind: msg.kind as string };
+          const entry: AlertEntry = { t, sensor: msg.sensor as string, kind: msg.kind as string };
           setAlerts((prev) => [...prev, entry]);
           onAlert?.({ sensor: entry.sensor, kind: entry.kind, timestamp: msg.timestamp as string });
         }
@@ -111,48 +213,20 @@ export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) 
     };
 
     ws.onclose = () => {
-      if (wsRef.current !== null) return; // intentional close already handled
+      if (wsRef.current !== null) return;
       setStatus((s) => (s === "live" ? "idle" : s));
     };
-  }, [loopId, stop]);
+  }, [loopId, stop, onAlert]);
 
   useEffect(() => () => { wsRef.current?.close(); }, []);
-
-  const tMin = points.at(0)?.t ?? 0;
-  const tMax = points.at(-1)?.t ?? 0;
-  const visibleAlerts = alerts.filter((a) => a.t >= tMin && a.t <= tMax);
 
   const sensors = sensorNames.length > 0 ? sensorNames : ["value"];
 
   return (
     <div>
+      {/* Toolbar */}
       <div className="flex-between" style={{ marginBottom: "1rem" }}>
-        <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", flexWrap: "wrap" }}>
-          {Object.entries(ALERT_COLORS).map(([kind, color]) => (
-            <span
-              key={kind}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.3rem",
-                fontSize: "0.78rem",
-                color: "var(--muted)",
-              }}
-            >
-              <span
-                style={{
-                  display: "inline-block",
-                  width: 14,
-                  height: 3,
-                  background: color,
-                  borderRadius: 2,
-                  flexShrink: 0,
-                }}
-              />
-              {kind}
-            </span>
-          ))}
-        </div>
+        <AlertKindLegend />
         <div className="row-actions">
           {status === "live" && <span className="badge ok">live</span>}
           {status === "live" ? (
@@ -180,68 +254,15 @@ export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) 
             : "Ожидание данных…"}
         </p>
       ) : (
-        <>
-          <ResponsiveContainer width="100%" height={320}>
-            <LineChart data={points} margin={{ top: 8, right: 20, left: 0, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis
-                dataKey="t"
-                type="number"
-                scale="time"
-                domain={["dataMin", "dataMax"]}
-                tickFormatter={formatTime}
-                tick={{ fontSize: 11, fill: "var(--muted)" }}
-                tickCount={6}
-              />
-              <YAxis
-                tick={{ fontSize: 11, fill: "var(--muted)" }}
-                width={50}
-              />
-              <Tooltip
-                labelFormatter={(v) => formatTime(v as number)}
-                contentStyle={{
-                  fontSize: "0.82rem",
-                  borderRadius: 8,
-                  border: "1px solid var(--border)",
-                  background: "var(--surface)",
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: "0.82rem" }} />
-              {sensors.map((name, i) => (
-                <Line
-                  key={name}
-                  type="monotone"
-                  dataKey={name}
-                  stroke={SENSOR_COLORS[i % SENSOR_COLORS.length]}
-                  dot={false}
-                  isAnimationActive={false}
-                  strokeWidth={1.5}
-                  connectNulls
-                />
-              ))}
-              {visibleAlerts.map((a, i) => (
-                <ReferenceLine
-                  key={`${a.t}-${a.sensor}-${i}`}
-                  x={a.t}
-                  stroke={ALERT_COLORS[a.kind] ?? "#94a3b8"}
-                  strokeDasharray="4 3"
-                  strokeWidth={1.5}
-                  label={{
-                    value: a.kind === "out-of-bound" ? "OOB" : a.kind.slice(0, 3),
-                    position: "top",
-                    fontSize: 10,
-                    fill: ALERT_COLORS[a.kind] ?? "#94a3b8",
-                  }}
-                />
-              ))}
-            </LineChart>
-          </ResponsiveContainer>
-          {visibleAlerts.length > 0 && (
-            <p style={{ margin: "0.4rem 0 0", fontSize: "0.78rem", color: "var(--muted)" }}>
-              Алертов в видимом окне: {visibleAlerts.length}
-            </p>
-          )}
-        </>
+        sensors.map((name, i) => (
+          <SensorChart
+            key={name}
+            sensorName={name}
+            color={SENSOR_COLORS[i % SENSOR_COLORS.length]}
+            points={points}
+            alerts={alerts.filter((a) => a.sensor === name)}
+          />
+        ))
       )}
     </div>
   );
