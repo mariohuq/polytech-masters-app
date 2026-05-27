@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type LoopDetail, grafanaTemplateUrl } from "../api/client";
 import LiveAlertChart from "../components/LiveAlertChart";
@@ -39,23 +39,44 @@ export default function ContourDetailPage() {
     api.modelTemplate().then((t) => setHyperJson(JSON.stringify(t.hyperparameters, null, 2)));
   }, [load]);
 
+  const alertDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingLiveAlertRef = useRef<{
+    sensor: string;
+    kind: string;
+    timestamp: string;
+  } | null>(null);
+
   const handleLiveAlert = useCallback(
     (alert: { sensor: string; kind: string; timestamp: string }) => {
-      const newId = liveAlertIdRef.current--;
-      setAnomalies((prev) =>
-        [
-          { id: newId, sensor_id: alert.sensor, kind: alert.kind, timestamp: alert.timestamp },
-          ...prev,
-        ].slice(0, MAX_ALERTS),
-      );
-      setFreshIds((prev) => new Set(prev).add(newId));
-      setTimeout(() => {
-        setFreshIds((prev) => {
-          const next = new Set(prev);
-          next.delete(newId);
-          return next;
-        });
-      }, 1800);
+      pendingLiveAlertRef.current = alert;
+      if (alertDebounceRef.current !== null) clearTimeout(alertDebounceRef.current);
+      alertDebounceRef.current = setTimeout(() => {
+        alertDebounceRef.current = null;
+        const a = pendingLiveAlertRef.current;
+        if (!a) return;
+        const newId = liveAlertIdRef.current--;
+        setAnomalies((prev) =>
+          [
+            { id: newId, sensor_id: a.sensor, kind: a.kind, timestamp: a.timestamp },
+            ...prev,
+          ].slice(0, MAX_ALERTS),
+        );
+        setFreshIds((prev) => new Set(prev).add(newId));
+        setTimeout(() => {
+          setFreshIds((prev) => {
+            const next = new Set(prev);
+            next.delete(newId);
+            return next;
+          });
+        }, 1800);
+      }, 400);
+    },
+    [],
+  );
+
+  useEffect(
+    () => () => {
+      if (alertDebounceRef.current !== null) clearTimeout(alertDebounceRef.current);
     },
     [],
   );
@@ -76,6 +97,11 @@ export default function ContourDetailPage() {
       setError(err instanceof Error ? err.message : "Ошибка JSON / API");
     }
   }
+
+  const chartSensorNames = useMemo(
+    () => loop?.sensors.map((s) => s.id_str) ?? [],
+    [loop],
+  );
 
   if (!loopId) return null;
 
@@ -221,7 +247,7 @@ export default function ContourDetailPage() {
               <h3>Live Graph</h3>
               <LiveAlertChart
                 loopId={loopId}
-                sensorNames={loop.sensors.map((s) => s.id_str)}
+                sensorNames={chartSensorNames}
                 onAlert={handleLiveAlert}
               />
             </div>

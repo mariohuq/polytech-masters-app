@@ -11,6 +11,7 @@ import numpy as np
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 import websockets
 
+from api.anomaly_persist import AnomalyPersistWorker, AnomalySaveJob
 from api.deps import get_loop_repo
 from api.generator import MockSeriesGenerator
 from api.mock_stream import effective_mock_seed
@@ -113,20 +114,7 @@ async def ws_chart(
         return
 
     infer = build_inferist(loop)
-    queue: asyncio.Queue[Observation | None] = asyncio.Queue(maxsize=200)
-
-    async def read_and_send_obs() -> None:
-        try:
-            async for obs in _observation_stream(loop_id):
-                await websocket.send_json({
-                    "type": "obs",
-                    "timestamp": obs.timestamp.isoformat(),
-                    "sensor_names": obs.sensor_names,
-                    "values": obs.values.tolist(),
-                })
-                await queue.put(obs)
-        finally:
-            await queue.put(None)
+    queue: asyncio.Queue[Observation | None] = asyncio.Queue(maxsize=32)
 
     async def _from_queue() -> AsyncIterator[Observation]:
         while True:
@@ -135,25 +123,46 @@ async def ws_chart(
                 return
             yield obs
 
+    model_id = loop.current_model.id if loop.current_model else None
+    persist = AnomalyPersistWorker()
+    persist.start()
+
     async def run_infer() -> None:
-        async for alert in infer(_from_queue()):
-            ts_str = alert.timestamp.isoformat()
-            get_loop_repo().save_anomaly(
-                loop_id=loop_id,
-                model_id=loop.current_model.id if loop.current_model else None,
-                sensor_id=alert.sensorname,
-                kind_str=alert.kind,
-                timestamp=ts_str,
-            )
-            await websocket.send_json({
-                "type": "alert",
-                "timestamp": ts_str,
-                "sensor": alert.sensorname,
-                "kind": alert.kind,
-            })
+        try:
+            async for alert in infer(_from_queue()):
+                ts_str = alert.timestamp.isoformat()
+                await websocket.send_json({
+                    "type": "alert",
+                    "timestamp": ts_str,
+                    "sensor": alert.sensorname,
+                    "kind": alert.kind,
+                })
+                persist.enqueue(
+                    AnomalySaveJob(
+                        loop_id=loop_id,
+                        model_id=model_id,
+                        sensor_id=alert.sensorname,
+                        kind_str=alert.kind,
+                        timestamp=ts_str,
+                    )
+                )
+        except asyncio.CancelledError:
+            raise
+
+    infer_task = asyncio.create_task(run_infer())
 
     try:
-        await asyncio.gather(read_and_send_obs(), run_infer())
+        async for obs in _observation_stream(loop_id):
+            await websocket.send_json({
+                "type": "obs",
+                "timestamp": obs.timestamp.isoformat(),
+                "sensor_names": obs.sensor_names,
+                "values": obs.values.tolist(),
+            })
+            try:
+                queue.put_nowait(obs)
+            except asyncio.QueueFull:
+                pass
     except WebSocketDisconnect:
         pass
     except Exception as e:
@@ -162,6 +171,17 @@ async def ws_chart(
         except Exception:
             pass
         await websocket.close(code=1011)
+    finally:
+        try:
+            queue.put_nowait(None)
+        except asyncio.QueueFull:
+            pass
+        infer_task.cancel()
+        try:
+            await infer_task
+        except asyncio.CancelledError:
+            pass
+        await persist.stop()
 
 
 @router.websocket("/api/ws/alerts")
@@ -184,14 +204,19 @@ async def ws_alerts(
         
         observations: AsyncIterator[Observation] = read_from_ws(loop.source_uri)
 
+        model_id = loop.current_model.id if loop.current_model else None
+        repo = get_loop_repo()
+
         async def persist(alerts: AsyncIterator[Alert]) -> AsyncIterator[Alert]:
             async for alert in alerts:
-                get_loop_repo().save_anomaly(
-                    loop_id=loop_id,
-                    model_id=loop.current_model.id if loop.current_model else None,
-                    sensor_id=alert.sensorname,
-                    kind_str=alert.kind,
-                    timestamp=alert.timestamp.isoformat(),
+                ts_str = alert.timestamp.isoformat()
+                await asyncio.to_thread(
+                    repo.save_anomaly,
+                    loop_id,
+                    model_id,
+                    alert.sensorname,
+                    alert.kind,
+                    ts_str,
                 )
                 yield alert
 

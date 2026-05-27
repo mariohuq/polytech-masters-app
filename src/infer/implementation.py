@@ -1,3 +1,4 @@
+import asyncio
 from collections import defaultdict, deque
 from typing import AsyncIterable, AsyncIterator, Callable, Iterable, TypeVar, get_args
 
@@ -76,6 +77,20 @@ def _flatmap(fn: Callable[[T], Iterable[U]], inp: AsyncIterable[T]) -> AsyncIter
     return generator()
 
 
+def _flatmap_in_executor(
+    fn: Callable[[T], Iterable[U]], inp: AsyncIterable[T]
+) -> AsyncIterable[U]:
+    """Sync fn в thread pool — не блокирует event loop (WebSocket, стрим)."""
+
+    async def generator() -> AsyncIterator[U]:
+        async for item in inp:
+            results = await asyncio.to_thread(lambda i=item: list(fn(i)))
+            for result in results:
+                yield result
+
+    return generator()
+
+
 class Inferist(Infer):
     """
     Composes abstract types into one inference stream processor
@@ -94,7 +109,7 @@ class Inferist(Infer):
     def __call__(self, data: AsyncIterable[Observation]) -> AsyncIterable[Alert]:
         buffers: AsyncIterable[Window] = self.buffer(data)
         detector = lambda x: self.registry.get_current_model()(x)
-        alerts: AsyncIterable[Alert] = _flatmap(detector, buffers)
+        alerts: AsyncIterable[Alert] = _flatmap_in_executor(detector, buffers)
         return self.filter(alerts)
 
 

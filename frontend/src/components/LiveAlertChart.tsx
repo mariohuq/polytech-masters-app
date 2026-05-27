@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -31,15 +31,63 @@ const SENSOR_COLORS = [
 
 const MAX_POINTS = 150;
 const MAX_ALERTS = 50;
+const SYNC_MS = 250;
 
-type ObsPoint = { t: number } & Record<string, number>;
-type AlertEntry = { t: number; sensor: string; kind: string };
+type SeriesPoint = { t: number; v: number };
+type AlertMark = { t: number; kind: string };
 
-type Props = {
-  loopId: number;
-  sensorNames: string[];
-  onAlert?: (alert: { sensor: string; kind: string; timestamp: string }) => void;
+type ChartStore = {
+  series: Record<string, SeriesPoint[]>;
+  alerts: Record<string, AlertMark[]>;
 };
+
+function emptyStore(sensorNames: string[]): ChartStore {
+  const series: Record<string, SeriesPoint[]> = {};
+  const alerts: Record<string, AlertMark[]> = {};
+  for (const name of sensorNames) {
+    series[name] = [];
+    alerts[name] = [];
+  }
+  return { series, alerts };
+}
+
+function pushPoint(arr: SeriesPoint[], t: number, v: number) {
+  arr.push({ t, v });
+  if (arr.length > MAX_POINTS) {
+    arr.splice(0, arr.length - MAX_POINTS);
+  }
+}
+
+function pushAlert(arr: AlertMark[], mark: AlertMark) {
+  arr.push(mark);
+  if (arr.length > MAX_ALERTS) {
+    arr.splice(0, arr.length - MAX_ALERTS);
+  }
+}
+
+function seriesChanged(prev: SeriesPoint[] | undefined, next: SeriesPoint[]): boolean {
+  if (!prev || prev.length !== next.length) return true;
+  if (next.length === 0) return false;
+  const p = prev[prev.length - 1];
+  const n = next[next.length - 1];
+  return p.t !== n.t || p.v !== n.v;
+}
+
+function syncPoints(
+  prev: Record<string, SeriesPoint[]>,
+  store: ChartStore,
+  sensors: string[],
+): Record<string, SeriesPoint[]> {
+  let changed = false;
+  const out: Record<string, SeriesPoint[]> = { ...prev };
+  for (const name of sensors) {
+    const next = store.series[name] ?? [];
+    if (!seriesChanged(prev[name], next)) continue;
+    changed = true;
+    out[name] = [...next];
+  }
+  return changed ? out : prev;
+}
 
 function formatTime(t: number): string {
   const d = new Date(t);
@@ -52,8 +100,6 @@ function formatTime(t: number): string {
   );
 }
 
-// ── Legend for alert kinds ────────────────────────────────────────────────────
-
 function AlertKindLegend() {
   return (
     <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center" }}>
@@ -63,7 +109,7 @@ function AlertKindLegend() {
           style={{ display: "flex", alignItems: "center", gap: "0.3rem", fontSize: "0.78rem", color: "var(--muted)" }}
         >
           <span
-            style={{ display: "inline-block", width: 14, height: 3, background: color, borderRadius: 2, flexShrink: 0 }}
+            style={{ display: "inline-block", width: 14, height: 3, background: color, borderRadius: 2 }}
           />
           {kind}
         </span>
@@ -72,108 +118,137 @@ function AlertKindLegend() {
   );
 }
 
-// ── Single sensor chart ───────────────────────────────────────────────────────
-
-type SensorChartProps = {
+type SensorRechartsProps = {
   sensorName: string;
   color: string;
-  points: ObsPoint[];
-  alerts: AlertEntry[];
+  points: SeriesPoint[];
+  alerts: AlertMark[];
 };
 
-function SensorChart({ sensorName, color, points, alerts }: SensorChartProps) {
-  const tMin = points.at(0)?.t ?? 0;
-  const tMax = points.at(-1)?.t ?? 0;
-  const visible = alerts.filter((a) => a.t >= tMin && a.t <= tMax);
+const SensorRecharts = memo(
+  function SensorRecharts({ sensorName, color, points, alerts }: SensorRechartsProps) {
+    const tMin = points[0]?.t ?? 0;
+    const tMax = points[points.length - 1]?.t ?? 0;
+    const visibleAlerts = alerts.filter((a) => a.t >= tMin && a.t <= tMax);
 
-  return (
-    <div style={{ marginBottom: "1rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.35rem" }}>
-        <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)" }}>
-          <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: "50%", background: color, marginRight: "0.4rem", verticalAlign: "middle" }} />
-          {sensorName}
-        </span>
-        {visible.length > 0 && (
-          <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-            {visible.length} алерт{visible.length === 1 ? "" : "а"}
-          </span>
-        )}
-      </div>
-
-      <ResponsiveContainer width="100%" height={220}>
-        <LineChart data={points} margin={{ top: 4, right: 20, left: 0, bottom: 4 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-          <XAxis
-            dataKey="t"
-            type="number"
-            scale="time"
-            domain={["dataMin", "dataMax"]}
-            tickFormatter={formatTime}
-            tick={{ fontSize: 11, fill: "var(--muted)" }}
-            tickCount={6}
-          />
-          <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} width={50} />
-          <Tooltip
-            labelFormatter={(v) => formatTime(v as number)}
-            formatter={(v) => [(v as number).toFixed(4), sensorName]}
-            contentStyle={{
-              fontSize: "0.82rem",
-              borderRadius: 8,
-              border: "1px solid var(--border)",
-              background: "var(--surface)",
-            }}
-          />
-          <Line
-            type="monotone"
-            dataKey={sensorName}
-            stroke={color}
-            dot={false}
-            isAnimationActive={false}
-            strokeWidth={1.5}
-            connectNulls
-          />
-          {visible.map((a, i) => (
-            <ReferenceLine
-              key={`${a.t}-${i}`}
-              x={a.t}
-              stroke={ALERT_COLORS[a.kind] ?? "#94a3b8"}
-              strokeDasharray="4 3"
-              strokeWidth={1.5}
-              label={{
-                value: a.kind === "out-of-bound" ? "OOB" : a.kind.slice(0, 3),
-                position: "top",
-                fontSize: 10,
-                fill: ALERT_COLORS[a.kind] ?? "#94a3b8",
+    return (
+      <div className="sensor-chart" style={{ marginBottom: "1rem" }}>
+        <div className="flex-between" style={{ marginBottom: "0.35rem" }}>
+          <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text)" }}>
+            <span
+              style={{
+                display: "inline-block",
+                width: 10,
+                height: 10,
+                borderRadius: "50%",
+                background: color,
+                marginRight: "0.4rem",
+                verticalAlign: "middle",
               }}
             />
-          ))}
-        </LineChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
+            {sensorName}
+          </span>
+          {visibleAlerts.length > 0 && (
+            <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+              {visibleAlerts.length} алерт{visibleAlerts.length === 1 ? "" : "а"}
+            </span>
+          )}
+        </div>
 
-// ── Main component ────────────────────────────────────────────────────────────
+        <ResponsiveContainer width="100%" height={220}>
+          <LineChart data={points} margin={{ top: 4, right: 20, left: 0, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+            <XAxis
+              dataKey="t"
+              type="number"
+              scale="time"
+              domain={["dataMin", "dataMax"]}
+              tickFormatter={formatTime}
+              tick={{ fontSize: 11, fill: "var(--muted)" }}
+              tickCount={6}
+            />
+            <YAxis tick={{ fontSize: 11, fill: "var(--muted)" }} width={50} />
+            <Tooltip
+              labelFormatter={(v) => formatTime(v as number)}
+              formatter={(v) => [(v as number).toFixed(4), sensorName]}
+              contentStyle={{
+                fontSize: "0.82rem",
+                borderRadius: 8,
+                border: "1px solid var(--border)",
+                background: "var(--surface)",
+              }}
+            />
+            <Line
+              type="monotone"
+              dataKey="v"
+              stroke={color}
+              dot={false}
+              isAnimationActive={false}
+              animationDuration={0}
+              strokeWidth={1.5}
+              connectNulls
+            />
+            {visibleAlerts.map((a) => (
+              <ReferenceLine
+                key={`${a.t}-${a.kind}`}
+                x={a.t}
+                ifOverflow="extendDomain"
+                stroke={ALERT_COLORS[a.kind] ?? "#94a3b8"}
+                strokeDasharray="4 3"
+                strokeWidth={1.5}
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  },
+  (prev, next) => prev.points === next.points && prev.alerts === next.alerts,
+);
 
-export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
+type Props = {
+  loopId: number;
+  sensorNames: string[];
+  onAlert?: (alert: { sensor: string; kind: string; timestamp: string }) => void;
+};
+
+function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
   const [status, setStatus] = useState<"idle" | "live" | "error">("idle");
   const [wsError, setWsError] = useState<string | null>(null);
-  const [points, setPoints] = useState<ObsPoint[]>([]);
-  const [alerts, setAlerts] = useState<AlertEntry[]>([]);
+  const [hasData, setHasData] = useState(false);
+  const [pointsBySensor, setPointsBySensor] = useState<Record<string, SeriesPoint[]>>({});
+  const [alertsBySensor, setAlertsBySensor] = useState<Record<string, AlertMark[]>>({});
+
   const wsRef = useRef<WebSocket | null>(null);
+  const storeRef = useRef<ChartStore>(emptyStore(sensorNames));
+  const onAlertRef = useRef(onAlert);
+  const hasDataRef = useRef(false);
+  onAlertRef.current = onAlert;
+
+  const sensors = sensorNames.length > 0 ? sensorNames : ["value"];
+  const sensorsKey = sensors.join("\0");
+
+  useEffect(() => {
+    storeRef.current = emptyStore(sensors);
+    hasDataRef.current = false;
+    setPointsBySensor({});
+    setAlertsBySensor({});
+  }, [sensorsKey]);
 
   const stop = useCallback(() => {
-    const ws = wsRef.current;
+    wsRef.current?.close();
     wsRef.current = null;
-    ws?.close();
     setStatus("idle");
   }, []);
 
   const start = useCallback(() => {
     stop();
     setWsError(null);
-    setPoints([]);
-    setAlerts([]);
+    setHasData(false);
+    hasDataRef.current = false;
+    setPointsBySensor({});
+    setAlertsBySensor({});
+    storeRef.current = emptyStore(sensors);
 
     const url = `${WS_BASE}/api/ws/chart?loop_id=${loopId}`;
     const ws = new WebSocket(url);
@@ -187,27 +262,39 @@ export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) 
           setWsError(msg.error as string);
           return;
         }
+
+        const store = storeRef.current;
+
         if (msg.type === "obs") {
           const t = Date.parse(msg.timestamp as string);
-          const point: ObsPoint = { t };
-          (msg.sensor_names as string[]).forEach((name, i) => {
-            point[name] = (msg.values as number[])[i];
+          const names = msg.sensor_names as string[];
+          const values = msg.values as number[];
+          names.forEach((name, i) => {
+            const arr = store.series[name] ?? (store.series[name] = []);
+            pushPoint(arr, t, values[i] ?? 0);
           });
-          setPoints((prev) => {
-            const next = [...prev, point];
-            return next.length > MAX_POINTS ? next.slice(next.length - MAX_POINTS) : next;
-          });
+          if (!hasDataRef.current) {
+            hasDataRef.current = true;
+            setHasData(true);
+          }
         } else if (msg.type === "alert") {
           const t = Date.parse(msg.timestamp as string);
-          const entry: AlertEntry = { t, sensor: msg.sensor as string, kind: msg.kind as string };
-          setAlerts((prev) => {
-            const next = [...prev, entry];
-            return next.length > MAX_ALERTS ? next.slice(-MAX_ALERTS) : next;
+          const sensor = msg.sensor as string;
+          const kind = msg.kind as string;
+          const arr = store.alerts[sensor] ?? (store.alerts[sensor] = []);
+          pushAlert(arr, { t, kind });
+          setAlertsBySensor((prev) => ({
+            ...prev,
+            [sensor]: [...arr],
+          }));
+          onAlertRef.current?.({
+            sensor,
+            kind,
+            timestamp: msg.timestamp as string,
           });
-          onAlert?.({ sensor: entry.sensor, kind: entry.kind, timestamp: msg.timestamp as string });
         }
       } catch {
-        // ignore parse errors
+        /* ignore */
       }
     };
 
@@ -220,15 +307,20 @@ export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) 
       if (wsRef.current !== null) return;
       setStatus((s) => (s === "live" ? "idle" : s));
     };
-  }, [loopId, stop, onAlert]);
+  }, [loopId, stop, sensorsKey, sensors]);
 
-  useEffect(() => () => { wsRef.current?.close(); }, []);
+  useEffect(() => {
+    if (status !== "live") return;
+    const id = window.setInterval(() => {
+      setPointsBySensor((prev) => syncPoints(prev, storeRef.current, sensors));
+    }, SYNC_MS);
+    return () => window.clearInterval(id);
+  }, [status, sensorsKey, sensors]);
 
-  const sensors = sensorNames.length > 0 ? sensorNames : ["value"];
+  useEffect(() => () => wsRef.current?.close(), []);
 
   return (
     <div>
-      {/* Toolbar */}
       <div className="flex-between" style={{ marginBottom: "1rem" }}>
         <AlertKindLegend />
         <div className="row-actions">
@@ -245,13 +337,9 @@ export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) 
         </div>
       </div>
 
-      {wsError && (
-        <div className="error-banner" style={{ marginBottom: "0.75rem" }}>
-          {wsError}
-        </div>
-      )}
+      {wsError && <div className="error-banner" style={{ marginBottom: "0.75rem" }}>{wsError}</div>}
 
-      {points.length === 0 ? (
+      {!hasData ? (
         <p className="empty" style={{ padding: "2rem" }}>
           {status === "idle"
             ? "Нажмите «Запустить» для просмотра графика в реальном времени"
@@ -259,15 +347,17 @@ export default function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) 
         </p>
       ) : (
         sensors.map((name, i) => (
-          <SensorChart
+          <SensorRecharts
             key={name}
             sensorName={name}
             color={SENSOR_COLORS[i % SENSOR_COLORS.length]}
-            points={points}
-            alerts={alerts.filter((a) => a.sensor === name)}
+            points={pointsBySensor[name] ?? []}
+            alerts={alertsBySensor[name] ?? []}
           />
         ))
       )}
     </div>
   );
 }
+
+export default memo(LiveAlertChart);
