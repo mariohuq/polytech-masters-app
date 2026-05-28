@@ -7,6 +7,12 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from api.deps import get_loop_repo, public_base_url
+from api.mock_sensor_stream import (
+    MockStreamParamsIn,
+    build_mock_sensor_source_uri,
+    build_mock_stream_runtime,
+    runtime_to_public_dict,
+)
 from api.grafana_template import grafana_dashboard_stub
 from api.model_factory import MODEL_CLASS_COMPOSITE, serialize
 from api.synthetic_train import DEFAULT_TUNING_GRID, tune_hyperparameters
@@ -40,10 +46,14 @@ class CreateLoopBody(BaseModel):
     seed: int = Field(..., description="Seed mock-источника")
     source_uri: str | None = Field(
         None,
-        description="WS/SSE источник; если пусто — соберём /mock/ws/stream?seed=…",
+        description="WS-источник датчиков; если пусто — /api/ws/mock/sensors?…",
     )
     sensors: list[SensorIn] = Field(..., min_length=1)
     infer_config: InferConfigIn = Field(default_factory=InferConfigIn)
+    mock: MockStreamParamsIn = Field(
+        default_factory=MockStreamParamsIn,
+        description="Параметры mock-генератора для source_uri",
+    )
 
 
 class AddModelBody(BaseModel):
@@ -170,10 +180,21 @@ def _default_hyperparams(sensors: list[SensorIn]) -> dict[str, Any]:
 @router.post("")
 def create_loop(body: CreateLoopBody) -> dict[str, Any]:
     repo = get_loop_repo()
-    source_uri = body.source_uri or f"/mock/ws/stream?seed={body.seed}"
+    sensor_dicts = [s.model_dump() for s in body.sensors]
+    stream_runtime = build_mock_stream_runtime(
+        seed=body.seed,
+        sensors=sensor_dicts,
+        params=body.mock,
+    )
+    source_uri = body.source_uri or build_mock_sensor_source_uri(
+        seed=body.seed,
+        sensors=sensor_dicts,
+        params=body.mock,
+    )
     source_params = {
         "seed": body.seed,
-        "sensors": [s.model_dump() for s in body.sensors],
+        "sensors": sensor_dicts,
+        "mock_stream": runtime_to_public_dict(stream_runtime),
     }
     infer_config = body.infer_config.model_dump()
 

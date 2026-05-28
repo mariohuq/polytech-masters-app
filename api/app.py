@@ -1,28 +1,23 @@
 from __future__ import annotations
 
 import asyncio
-import datetime
-import json
-from typing import Any, AsyncIterable
+from typing import Any
 
-import numpy as np
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from api.generator import MockSeriesGenerator
 from api.loop_routes import router as loop_router
-from api.mock_stream import effective_mock_seed
+from api.mock_sensor_stream import parse_mock_stream_query, stream_sensor_observations
+from api.sensor_stream_routes import router as sensor_stream_router
 from api.ws_routes import router as ws_router
-from data import ObservationSchema
 from models import DetectorKind, UnifiedAnomalyDetector, list_models
 
-# Параметры стрима (не влияют на воспроизводимость ряда — ряд задаёт только seed в генераторе)
-_STREAM_SLEEP_MS = 200.0
-
-app = FastAPI(title="Polytech masters API", version="0.2.0")
+app = FastAPI(title="Polytech masters API", version="0.3.0")
 app.include_router(loop_router)
 app.include_router(ws_router)
+app.include_router(sensor_stream_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -38,6 +33,8 @@ def health() -> dict[str, str]:
 
 
 def _check_readiness() -> dict[str, Any]:
+    import numpy as np
+
     probe = np.zeros((8, 2), dtype=float)
     checked: list[str] = []
     for kind in DetectorKind:
@@ -70,27 +67,42 @@ def mock_profile(seed: int = Query(..., description="Seed генератора")
     return MockSeriesGenerator.config_from_seed(seed).__dict__
 
 
-async def get_anomaly_stream_engine(seed: int) -> AsyncIterable[ObservationSchema]:
-    stream_seed = effective_mock_seed(seed)
-    gen = MockSeriesGenerator(stream_seed)
-    sensor_names = [f"SENSOR-{i:03}" for i in range(1, gen.n_features + 1)]
-
-    while True:
-        yield ObservationSchema(
-            timestamp=datetime.datetime.now(),
-            sensor_names=sensor_names,
-            values=gen.next_row(),
-        )
-        if _STREAM_SLEEP_MS > 0:
-            await asyncio.sleep(_STREAM_SLEEP_MS / 1000.0)
-
-
 @app.get("/mock/stream")
-async def mock_stream(
-    seed: int = Query(..., description="Единственный параметр: воспроизводимый seed стрима"),
+async def mock_stream_sse(
+    seed: int = Query(..., description="Базовый seed"),
+    sensor_names: str = Query("", description="id датчиков через запятую"),
+    step_sigma: float | None = None,
+    spike_prob: float | None = None,
+    spike_scale: float | None = None,
+    plateau_prob: float | None = None,
+    plateau_len: int | None = None,
+    sleep_ms: float = Query(200.0, ge=0),
+    use_time_bucket: bool = Query(False),
+    bounds: str | None = Query(None, description="JSON: {sensor:[low,high]}"),
 ) -> StreamingResponse:
+    """SSE-обёртка над тем же движком, что и /api/ws/mock/sensors."""
+    query: dict[str, str] = {"seed": str(seed), "sleep_ms": str(int(sleep_ms))}
+    if sensor_names:
+        query["sensor_names"] = sensor_names
+    if step_sigma is not None:
+        query["step_sigma"] = str(step_sigma)
+    if spike_prob is not None:
+        query["spike_prob"] = str(spike_prob)
+    if spike_scale is not None:
+        query["spike_scale"] = str(spike_scale)
+    if plateau_prob is not None:
+        query["plateau_prob"] = str(plateau_prob)
+    if plateau_len is not None:
+        query["plateau_len"] = str(plateau_len)
+    if use_time_bucket:
+        query["use_time_bucket"] = "1"
+    if bounds:
+        query["bounds"] = bounds
+
+    runtime = parse_mock_stream_query(query)
+
     async def events():
-        async for payload in get_anomaly_stream_engine(seed):
+        async for payload in stream_sensor_observations(runtime):
             yield f"data: {payload.model_dump_json()}\n\n"
 
     return StreamingResponse(
@@ -101,13 +113,17 @@ async def mock_stream(
 
 
 @app.websocket("/mock/ws/stream")
-async def mock_stream_ws(
+async def mock_stream_ws_legacy(
     websocket: WebSocket,
-    seed: int = Query(..., description="Единственный параметр: воспроизводимый seed стрима"),
-):
+    seed: int = Query(..., description="Базовый seed (legacy path)"),
+) -> None:
+    """Устаревший путь; новые контуры используют /api/ws/mock/sensors."""
     await websocket.accept()
+    query = {k: str(v) for k, v in websocket.query_params.multi_items()}
+    query.setdefault("seed", str(seed))
+    runtime = parse_mock_stream_query(query)
     try:
-        async for payload in get_anomaly_stream_engine(seed):
-            await websocket.send_json(payload.model_dump_json())
+        async for payload in stream_sensor_observations(runtime):
+            await websocket.send_json(payload.model_dump(mode="json"))
     except WebSocketDisconnect:
         pass

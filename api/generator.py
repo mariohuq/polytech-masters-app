@@ -78,6 +78,27 @@ class MockSeriesGenerator:
             plateau_len=drawn.plateau_len,
         )
 
+    @classmethod
+    def from_config(cls, cfg: GeneratorConfig) -> MockSeriesGenerator:
+        gen = object.__new__(cls)
+        gen.seed = int(cfg.seed)
+        gen.n_features = int(cfg.n_features)
+        gen.step_sigma = float(cfg.step_sigma)
+        gen.spike_prob = float(cfg.spike_prob)
+        gen.spike_scale = float(cfg.spike_scale)
+        gen.plateau_prob = float(cfg.plateau_prob)
+        gen.plateau_len = int(cfg.plateau_len)
+        gen._rng = np.random.default_rng(gen.seed)
+        gen._state = gen._rng.uniform(
+            MOCK_VALUE_MIN * 0.5, MOCK_VALUE_MAX * 0.5, size=gen.n_features
+        )
+        gen._plateau_left = 0
+        gen._plateau_value = None
+        gen._step = 0
+        gen._last_step_events = []
+        gen._oob_active = set()
+        return gen
+
     def describe(self) -> dict:
         return asdict(self.config_from_seed(self.seed))
 

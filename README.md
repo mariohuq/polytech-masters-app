@@ -35,7 +35,7 @@ docker compose up --build
 Mock-стрим (WebSocket для Grafana):
 
 ```
-ws://host.docker.internal:8765/mock/ws/stream?seed=42
+ws://host.docker.internal:8765/api/ws/mock/sensors?seed=42&sensor_names=T1,P1&step_sigma=0.8&spike_prob=0.02&spike_scale=8&plateau_prob=0.01&plateau_len=20&sleep_ms=200
 ```
 
 В Docker исходники `frontend/` смонтированы в контейнер `ui` — правки в React/TS подхватываются без пересборки образа.
