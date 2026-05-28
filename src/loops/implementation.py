@@ -231,6 +231,23 @@ class SqliteLoopRepository(LoopRepository):
             raise ValueError("Can't remove current model!")
 
     @with_transaction
+    def update_loop_infer_config(self, loop_id: int, infer_config: dict[str, Any]) -> Loop:
+        row = self.conn.execute(
+            text('SELECT id FROM "Loop" WHERE id = :id AND is_hidden = 0'),
+            {"id": loop_id},
+        ).first()
+        if row is None:
+            raise ValueError(f"Loop {loop_id} not found")
+        self.conn.execute(
+            text('UPDATE "Loop" SET infer_config = :infer_config WHERE id = :id'),
+            {"id": loop_id, "infer_config": json.dumps(infer_config)},
+        )
+        loop = self._load_loop_aggregate(loop_id)
+        if loop is None:
+            raise ValueError(f"Loop {loop_id} not found")
+        return loop
+
+    @with_transaction
     def update_model(
         self,
         model_id: int,

@@ -317,6 +317,46 @@ tr:last-child td {
   font-size: 0.9rem;
 }
 
+.tuning-grid-hint {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0 0 1rem;
+  line-height: 1.45;
+}
+
+.tuning-grid-meta {
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 0.75rem 0 0;
+}
+
+.tuning-grid-table .tuning-num {
+  width: 5.5rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.88rem;
+  font-family: ui-monospace, monospace;
+}
+
+.tuning-param-label {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.tuning-param-key {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+
+.tuning-preview {
+  font-size: 0.78rem;
+  color: var(--muted);
+  max-width: 14rem;
+  word-break: break-word;
+}
+
 .url-box {
   display: flex;
   gap: 0.5rem;

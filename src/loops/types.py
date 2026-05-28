@@ -86,6 +86,10 @@ class LoopRepository(abc.ABC):
         pass
 
     @abc.abstractmethod
+    def update_loop_infer_config(self, loop_id: int, infer_config: dict[str, Any]) -> Loop:
+        pass
+
+    @abc.abstractmethod
     def update_model(
         self,
         model_id: int,

@@ -1,3 +1,5 @@
+import type { TuningGridState } from "../lib/tuningGrid";
+
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -98,6 +100,33 @@ export const api = {
     request<{ model_class: string; hyperparameters: Record<string, unknown> }>(
       "/api/loops/meta/model-template",
     ),
+
+  getTuningGrid: (loopId: number) =>
+    request<TuningGridState & { loop_id: number }>(`/api/loops/${loopId}/tuning-grid`),
+
+  saveTuningGrid: (loopId: number, ranges: Record<string, { min: number; max: number; points: number }>) =>
+    request<TuningGridState & { loop_id: number }>(
+      `/api/loops/${loopId}/tuning-grid`,
+      { method: "PUT", body: JSON.stringify({ ranges }) },
+    ),
+
+  trainSynthetic: (
+    loopId: number,
+    body?: {
+      n_steps?: number;
+      match_window?: number;
+      persist?: boolean;
+      ui_name?: string;
+      set_current?: boolean;
+    },
+  ) =>
+    request<{
+      created_model?: { id: number; ui_name: string };
+      best_hyperparameters?: Record<string, unknown>;
+    }>(`/api/loops/${loopId}/train-synthetic`, {
+      method: "POST",
+      body: JSON.stringify(body ?? { persist: true }),
+    }),
 
   mockProfile: (seed: number) =>
     request<Record<string, unknown>>(`/mock/profile?seed=${seed}`),

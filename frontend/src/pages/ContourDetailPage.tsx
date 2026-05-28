@@ -2,6 +2,9 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { Link, useParams } from "react-router-dom";
 import { api, type LoopDetail, grafanaTemplateUrl } from "../api/client";
 import LiveAlertChart from "../components/LiveAlertChart";
+import TuningGridForm from "../components/TuningGridForm";
+import type { TuningGridState, TuningRange } from "../lib/tuningGrid";
+import { rangesToSearchGrid } from "../lib/tuningGrid";
 
 const MAX_ALERTS = 50;
 
@@ -18,17 +21,23 @@ export default function ContourDetailPage() {
   const [modelName, setModelName] = useState("");
   const [hyperJson, setHyperJson] = useState("{}");
   const [copyFrom, setCopyFrom] = useState<number | "">("");
+  const [tuningGrid, setTuningGrid] = useState<TuningGridState | null>(null);
+  const [tuningSaving, setTuningSaving] = useState(false);
+  const [tunedModelName, setTunedModelName] = useState("");
+  const [tuningRunning, setTuningRunning] = useState(false);
 
   const load = useCallback(async () => {
     if (!loopId) return;
     setError(null);
     try {
-      const [l, a] = await Promise.all([
+      const [l, a, tg] = await Promise.all([
         api.getLoop(loopId),
         api.listAnomalies(loopId, 24, MAX_ALERTS),
+        api.getTuningGrid(loopId),
       ]);
       setLoop(l);
       setAnomalies(a.anomalies.slice(0, MAX_ALERTS));
+      setTuningGrid({ params: tg.params, ranges: tg.ranges, search_grid: tg.search_grid });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ошибка");
     }
@@ -80,6 +89,53 @@ export default function ContourDetailPage() {
     },
     [],
   );
+
+  async function saveTuningGrid() {
+    if (!loop || !tuningGrid) return;
+    setTuningSaving(true);
+    setError(null);
+    try {
+      const saved = await api.saveTuningGrid(loop.id, tuningGrid.ranges);
+      setTuningGrid({
+        params: saved.params,
+        ranges: saved.ranges,
+        search_grid: saved.search_grid,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка сохранения сетки");
+    } finally {
+      setTuningSaving(false);
+    }
+  }
+
+  function updateTuningRanges(ranges: Record<string, TuningRange>) {
+    if (!tuningGrid) return;
+    setTuningGrid({
+      ...tuningGrid,
+      ranges,
+      search_grid: rangesToSearchGrid(tuningGrid.params, ranges),
+    });
+  }
+
+  async function runTuning() {
+    if (!loop) return;
+    setTuningRunning(true);
+    setError(null);
+    try {
+      await api.saveTuningGrid(loop.id, tuningGrid?.ranges ?? {});
+      const name = tunedModelName.trim();
+      await api.trainSynthetic(loop.id, {
+        persist: true,
+        ui_name: name || undefined,
+      });
+      setTunedModelName("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка подбора");
+    } finally {
+      setTuningRunning(false);
+    }
+  }
 
   async function addModel(e: FormEvent) {
     e.preventDefault();
@@ -152,6 +208,47 @@ export default function ContourDetailPage() {
                 Скачать шаблон Grafana
               </a>
             </div>
+          </div>
+
+          <div className="card">
+            <h3>Сетка гиперпараметров (контур)</h3>
+            {tuningGrid ? (
+              <>
+                <TuningGridForm
+                  data={tuningGrid}
+                  onChange={updateTuningRanges}
+                  disabled={tuningSaving || tuningRunning}
+                />
+                <div className="row-actions" style={{ marginTop: "1rem" }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={tuningSaving || tuningRunning}
+                    onClick={() => void saveTuningGrid()}
+                  >
+                    {tuningSaving ? "Сохранение…" : "Сохранить сетку"}
+                  </button>
+                  <input
+                    type="text"
+                    placeholder="Имя новой модели (необязательно)"
+                    value={tunedModelName}
+                    onChange={(e) => setTunedModelName(e.target.value)}
+                    disabled={tuningRunning}
+                    style={{ minWidth: 200, flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={tuningRunning}
+                    onClick={() => void runTuning()}
+                  >
+                    {tuningRunning ? "Подбор…" : "Подобрать и добавить модель"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="empty">Загрузка сетки…</p>
+            )}
           </div>
 
           <form className="card" onSubmit={addModel}>

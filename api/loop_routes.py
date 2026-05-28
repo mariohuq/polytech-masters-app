@@ -10,6 +10,13 @@ from api.deps import get_loop_repo, public_base_url
 from api.grafana_template import grafana_dashboard_stub
 from api.model_factory import MODEL_CLASS_COMPOSITE, serialize
 from api.synthetic_train import DEFAULT_TUNING_GRID, tune_hyperparameters
+from api.tuning_grid import (
+    TUNING_PARAM_SPECS,
+    default_tuning_ranges,
+    merge_saved_ranges,
+    ranges_to_search_grid,
+    validate_ranges,
+)
 from loops.types import Sensor
 
 router = APIRouter(prefix="/api/loops", tags=["loops"])
@@ -50,6 +57,16 @@ class SetCurrentBody(BaseModel):
     model_id: int
 
 
+class TuningRangeIn(BaseModel):
+    min: float
+    max: float
+    points: int = Field(..., ge=1, le=50)
+
+
+class TuningGridBody(BaseModel):
+    ranges: dict[str, TuningRangeIn]
+
+
 class TrainSyntheticBody(BaseModel):
     n_steps: int = Field(2000, ge=200, le=50_000)
     match_window: int = Field(5, ge=0, le=500)
@@ -59,7 +76,15 @@ class TrainSyntheticBody(BaseModel):
     )
     persist: bool = Field(
         True,
-        description="Сохранить лучшие гиперпараметры и пересобрать pkl в БД",
+        description="Добавить новую модель с лучшими гиперпараметрами в список контура",
+    )
+    ui_name: str | None = Field(
+        None,
+        description="Имя новой модели; если пусто — сгенерируется автоматически",
+    )
+    set_current: bool = Field(
+        False,
+        description="Сделать новую модель текущей после подбора",
     )
 
 
@@ -334,20 +359,78 @@ def model_hyperparams_template() -> dict[str, Any]:
     return {"model_class": MODEL_CLASS_COMPOSITE, "hyperparameters": _default_hyperparams([])}
 
 
-@router.post("/{loop_id}/models/{model_id}/train-synthetic")
-def train_model_on_synthetic(
-    loop_id: int, model_id: int, body: TrainSyntheticBody
-) -> dict[str, Any]:
+@router.get("/meta/tuning-grid")
+def tuning_grid_meta() -> dict[str, Any]:
+    """Статический список гиперпараметров для сетки подбора."""
+    return {
+        "params": TUNING_PARAM_SPECS,
+        "default_ranges": default_tuning_ranges(),
+    }
+
+
+def _loop_tuning_payload(loop) -> dict[str, Any]:
+    infer_cfg = loop.infer_config or {}
+    ranges = merge_saved_ranges(infer_cfg.get("tuning_grid_ranges"))
+    search_grid = ranges_to_search_grid(ranges)
+    return {
+        "loop_id": loop.id,
+        "params": TUNING_PARAM_SPECS,
+        "ranges": ranges,
+        "search_grid": search_grid,
+    }
+
+
+@router.get("/{loop_id}/tuning-grid")
+def get_loop_tuning_grid(loop_id: int) -> dict[str, Any]:
+    loop = get_loop_repo().get_loop(loop_id)
+    if loop is None:
+        raise HTTPException(404, "Контур не найден")
+    return _loop_tuning_payload(loop)
+
+
+@router.put("/{loop_id}/tuning-grid")
+def put_loop_tuning_grid(loop_id: int, body: TuningGridBody) -> dict[str, Any]:
+    loop = get_loop_repo().get_loop(loop_id)
+    if loop is None:
+        raise HTTPException(404, "Контур не найден")
+    try:
+        existing = (loop.infer_config or {}).get("tuning_grid_ranges")
+        incoming = {k: v.model_dump() for k, v in body.ranges.items()}
+        ranges = validate_ranges(incoming, base=existing)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    infer_cfg = dict(loop.infer_config or {})
+    infer_cfg["tuning_grid_ranges"] = ranges
+    loop = get_loop_repo().update_loop_infer_config(loop_id, infer_cfg)
+    return _loop_tuning_payload(loop)
+
+
+def _base_hyperparams_for_tuning(loop) -> tuple[dict[str, Any], str]:
+    """Базовые гиперпараметры: текущая модель контура или шаблон по датчикам."""
+    sensors = [SensorIn(id_str=s.id_str, low=s.low, high=s.high) for s in loop.sensors]
+    default_hp = _default_hyperparams(sensors)
+    model_class = MODEL_CLASS_COMPOSITE
+
+    ref = loop.current_model
+    if ref is None and loop.models:
+        ref = loop.models[-1]
+    if ref is not None:
+        model_class = ref.model_class
+        hp = dict(ref.hyperparams)
+        if hp.get("models"):
+            return hp, model_class
+    return default_hp, model_class
+
+
+@router.post("/{loop_id}/train-synthetic")
+def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]:
     """
-    Подбор гиперпараметров на воспроизводимой синтетике (seed контура):
-    истинные алерты из генератора, предсказания — CompositeDetect, метрики — evaluate.
+    Подбор гиперпараметров на синтетике контура (seed).
+    Лучший вариант добавляется в список моделей как новая запись.
     """
     loop = get_loop_repo().get_loop(loop_id)
     if loop is None:
         raise HTTPException(404, "Контур не найден")
-    model = next((m for m in loop.models if m.id == model_id), None)
-    if model is None:
-        raise HTTPException(404, "Модель не найдена")
 
     seed = loop.source_params.get("seed")
     if seed is None:
@@ -366,11 +449,13 @@ def train_model_on_synthetic(
     window_size = int(buf_cfg.get("window_size", 50))
     stride = int(buf_cfg.get("stride", 2))
 
-    base_hp = dict(model.hyperparams)
-    if not base_hp.get("models"):
-        base_hp = _default_hyperparams(
-            [SensorIn(id_str=s.id_str, low=s.low, high=s.high) for s in loop.sensors]
-        )
+    base_hp, model_class = _base_hyperparams_for_tuning(loop)
+
+    search_grid = body.search_grid
+    if search_grid is None:
+        saved = merge_saved_ranges(infer_cfg.get("tuning_grid_ranges"))
+        built = ranges_to_search_grid(saved)
+        search_grid = built if built else None
 
     result = tune_hyperparameters(
         base_hp,
@@ -381,22 +466,34 @@ def train_model_on_synthetic(
         window_size=window_size,
         stride=stride,
         match_window=body.match_window,
-        search_grid=body.search_grid,
-        model_class=model.model_class,
+        search_grid=search_grid,
+        model_class=model_class,
     )
 
+    created_model: dict[str, Any] | None = None
     if body.persist:
         best = result["best_hyperparameters"]
-        blob = serialize(model.model_class, best, max(1, len(sensor_names)))
-        get_loop_repo().update_model(model_id, best, blob)
+        ui_name = (body.ui_name or "").strip() or f"Подбор #{len(loop.models) + 1}"
+        blob = serialize(model_class, best, max(1, len(sensor_names)))
+        model = get_loop_repo().add_model(
+            loop_id, ui_name, model_class, best, blob
+        )
+        if body.set_current:
+            get_loop_repo().set_current_model(loop_id, model.id)
+        created_model = {
+            "id": model.id,
+            "ui_name": model.ui_name,
+            "model_class": model.model_class,
+            "hyperparameters": model.hyperparams,
+        }
 
     return {
         "loop_id": loop_id,
-        "model_id": model_id,
         "seed": int(seed),
         "n_steps": body.n_steps,
         "match_window": body.match_window,
         "default_search_grid": DEFAULT_TUNING_GRID,
         "persisted": body.persist,
+        "created_model": created_model,
         **result,
     }
