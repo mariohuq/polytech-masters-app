@@ -48,6 +48,9 @@ type SeriesPoint = { t: number; v: number };
 type AlertMark = { t: number; kind: string };
 type EventMark = { t: number; sensor: string; kind: string };
 type InexactStats = { tp: number; fp: number; fn: number; precision: number; recall: number };
+type InexactBreakdown = {
+  bySensorKind: Record<string, InexactStats>;
+};
 const INEXACT_WINDOW_MS = 10_000;
 
 type ChartStore = {
@@ -114,6 +117,31 @@ function computeInexactStats(
   const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
   const recall = tp + fn > 0 ? tp / (tp + fn) : 0;
   return { tp, fp, fn, precision, recall };
+}
+
+function computeInexactBreakdown(
+  groundTruth: EventMark[],
+  predicted: EventMark[],
+  windowMs: number,
+): InexactBreakdown {
+  const sensorKinds = new Set<string>();
+  for (const e of groundTruth) {
+    sensorKinds.add(`${e.sensor}\u0000${e.kind}`);
+  }
+  for (const e of predicted) {
+    sensorKinds.add(`${e.sensor}\u0000${e.kind}`);
+  }
+  const bySensorKind: Record<string, InexactStats> = {};
+  for (const sk of sensorKinds) {
+    const [sensor, kind] = sk.split("\u0000");
+    const key = `${sensor}|${kind}`;
+    bySensorKind[key] = computeInexactStats(
+      groundTruth.filter((e) => e.sensor === sensor && e.kind === kind),
+      predicted.filter((e) => e.sensor === sensor && e.kind === kind),
+      windowMs,
+    );
+  }
+  return { bySensorKind };
 }
 
 function emptyStore(sensorNames: string[]): ChartStore {
@@ -452,7 +480,7 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
   const [alertsBySensor, setAlertsBySensor] = useState<Record<string, AlertMark[]>>({});
   const [groundTruthBySensor, setGroundTruthBySensor] = useState<Record<string, AlertMark[]>>({});
   const [showGroundTruth, setShowGroundTruth] = useState(true);
-  const [inexactStats, setInexactStats] = useState<InexactStats | null>(null);
+  const [inexactBreakdown, setInexactBreakdown] = useState<InexactBreakdown | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const storeRef = useRef<ChartStore>(emptyStore(sensorNames));
@@ -473,7 +501,7 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
     setGroundTruthBySensor({});
     gtHistoryRef.current = [];
     predHistoryRef.current = [];
-    setInexactStats(null);
+    setInexactBreakdown(null);
   }, [sensorsKey]);
 
   const stop = useCallback(() => {
@@ -492,7 +520,7 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
     setGroundTruthBySensor({});
     gtHistoryRef.current = [];
     predHistoryRef.current = [];
-    setInexactStats(null);
+    setInexactBreakdown(null);
     storeRef.current = emptyStore(sensors);
 
     const url = `${WS_BASE}/api/ws/chart?loop_id=${loopId}`;
@@ -566,8 +594,12 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
       setPointsBySensor((prev) => syncPoints(prev, store, sensors));
       setAlertsBySensor((prev) => syncMarks(prev, store, sensors, "alerts"));
       setGroundTruthBySensor((prev) => syncMarks(prev, store, sensors, "groundTruth"));
-      setInexactStats(
-        computeInexactStats(gtHistoryRef.current, predHistoryRef.current, INEXACT_WINDOW_MS),
+      setInexactBreakdown(
+        computeInexactBreakdown(
+          gtHistoryRef.current,
+          predHistoryRef.current,
+          INEXACT_WINDOW_MS,
+        ),
       );
     };
     tick();
@@ -600,15 +632,19 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
             />
             Истинные метки
           </label>
-          {showGroundTruth && inexactStats && (
-            <span
-              className="badge ok"
-              title={`TP=${inexactStats.tp}, FP=${inexactStats.fp}, FN=${inexactStats.fn}, window=${INEXACT_WINDOW_MS}ms`}
-            >
-              inexact P{" "}
-              {inexactStats.tp + inexactStats.fp > 0 ? inexactStats.precision.toFixed(2) : "-"} / R{" "}
-              {inexactStats.tp + inexactStats.fn > 0 ? inexactStats.recall.toFixed(2) : "-"}
-            </span>
+          {showGroundTruth && inexactBreakdown && (
+            <>
+              {Object.entries(inexactBreakdown.bySensorKind).map(([sensorKind, s]) => (
+                <span
+                  key={`sensor-kind:${sensorKind}`}
+                  className="badge neutral"
+                  title={`${sensorKind}, TP=${s.tp}, FP=${s.fp}, FN=${s.fn}, window=${INEXACT_WINDOW_MS}ms`}
+                >
+                  {sensorKind} P {s.tp + s.fp > 0 ? s.precision.toFixed(2) : "-"} / R{" "}
+                  {s.tp + s.fn > 0 ? s.recall.toFixed(2) : "-"}
+                </span>
+              ))}
+            </>
           )}
           {status === "live" && <span className="badge ok">live</span>}
           {status === "live" ? (

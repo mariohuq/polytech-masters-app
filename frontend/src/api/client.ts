@@ -49,7 +49,6 @@ export type LoopDetail = LoopSummary & {
   urls: {
     source_ws: string;
     alerts_ws: string;
-    grafana_template: string;
   };
 };
 

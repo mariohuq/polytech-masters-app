@@ -69,23 +69,5 @@ services:
       db-init:
         condition: service_completed_successfully
 
-  grafana:
-    image: grafana/grafana:11.1.2
-    container_name: grafana
-    restart: unless-stopped
-    environment:
-      GF_SERVER_ROOT_URL: http://localhost:3000/
-      GF_PLUGINS_PREINSTALL: golioth-websocket-datasource
-    ports:
-      - "3000:3000"
-    volumes:
-      - grafana_storage:/var/lib/grafana
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    depends_on:
-      api:
-        condition: service_healthy
-
 volumes:
-  grafana_storage: {}
   ui_node_modules: {}

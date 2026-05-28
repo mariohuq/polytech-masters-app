@@ -16,7 +16,6 @@ from api.mock_sensor_stream import (
     build_mock_stream_runtime,
     runtime_to_public_dict,
 )
-from api.grafana_template import grafana_dashboard_stub
 from api.model_factory import MODEL_CLASS_COMPOSITE, serialize
 from api.synthetic_train import DEFAULT_TUNING_GRID, tune_hyperparameters
 from api.mock_sensor_stream import parse_mock_stream_query
@@ -283,7 +282,6 @@ def create_loop(body: CreateLoopBody) -> dict[str, Any]:
     out["urls"] = {
         "source_ws": full_source.replace("http://", "ws://").replace("https://", "wss://"),
         "alerts_ws": full_alert.replace("http://", "ws://").replace("https://", "wss://"),
-        "grafana_template": f"{public_base_url()}/api/loops/{loop.id}/grafana-template",
     }
     return out
 
@@ -316,7 +314,6 @@ def get_loop(loop_id: int) -> dict[str, Any]:
     out["urls"] = {
         "source_ws": src.replace("http://", "ws://").replace("https://", "wss://"),
         "alerts_ws": f"{base.replace('http://', 'ws://')}{loop.alert_uri}",
-        "grafana_template": f"{base}/api/loops/{loop_id}/grafana-template",
     }
     return out
 
@@ -408,23 +405,6 @@ def list_anomalies(
             for r in rows
         ]
     }
-
-
-@router.get("/{loop_id}/grafana-template")
-def download_grafana_template(loop_id: int) -> Response:
-    loop = get_loop_repo().get_loop(loop_id)
-    if loop is None:
-        raise HTTPException(404, "Контур не найден")
-    base = public_base_url()
-    ws = f"{base.replace('http://', 'ws://')}{loop.alert_uri}"
-    content = grafana_dashboard_stub(loop.ui_name, ws)
-    return Response(
-        content=content,
-        media_type="application/json",
-        headers={
-            "Content-Disposition": f'attachment; filename="grafana-loop-{loop_id}.json"'
-        },
-    )
 
 
 @router.get("/meta/model-template")
