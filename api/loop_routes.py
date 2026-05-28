@@ -177,6 +177,29 @@ def _default_hyperparams(sensors: list[SensorIn]) -> dict[str, Any]:
     }
 
 
+@router.get("/default-source-uri")
+def default_source_uri(
+    seed: int = Query(..., description="Seed mock-источника"),
+    sensors: str = Query(
+        ...,
+        description='JSON-массив датчиков: [{"id_str":"T1","low":-30,"high":30}]',
+    ),
+) -> dict[str, str]:
+    """URI по умолчанию для source_uri (тот же, что при создании контура без явного source_uri)."""
+    try:
+        sensor_dicts = json.loads(sensors)
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=400, detail=f"Некорректный JSON sensors: {e}") from e
+    if not isinstance(sensor_dicts, list) or not sensor_dicts:
+        raise HTTPException(status_code=400, detail="sensors должен быть непустым JSON-массивом")
+    return {
+        "source_uri": build_mock_sensor_source_uri(
+            seed=seed,
+            sensors=sensor_dicts,
+        ),
+    }
+
+
 @router.post("")
 def create_loop(body: CreateLoopBody) -> dict[str, Any]:
     repo = get_loop_repo()
@@ -186,7 +209,8 @@ def create_loop(body: CreateLoopBody) -> dict[str, Any]:
         sensors=sensor_dicts,
         params=body.mock,
     )
-    source_uri = body.source_uri or build_mock_sensor_source_uri(
+    explicit_uri = (body.source_uri or "").strip()
+    source_uri = explicit_uri or build_mock_sensor_source_uri(
         seed=body.seed,
         sensors=sensor_dicts,
         params=body.mock,

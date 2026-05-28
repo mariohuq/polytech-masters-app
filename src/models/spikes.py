@@ -211,12 +211,16 @@ class SklearnWindowOutlier(BaseEstimator, OutlierMixin):
 
 
 class RobustRollingOutlierLookahead(BaseEstimator, OutlierMixin, Detector):
+    _MIN_WINDOW = 3
+
     def __init__(self, window=11, sigma_cutoff=3.0, sensitivity=1.0):
-        # window лучше брать нечетным (например, 11), тогда центр — это ровно текущая точка,
-        # а window // 2 (например, 5) — это количество точек «в будущем» для анализа.
-        self.window = window if window % 2 != 0 else window + 1
+        # Нечётное окно >= 3: центр — текущая точка, half_w >= 1 для lookahead.
+        w = max(self._MIN_WINDOW, int(window))
+        if w % 2 == 0:
+            w += 1
+        self.window = w
         self.sigma_cutoff = sigma_cutoff
-        self.sensitivity = sensitivity 
+        self.sensitivity = sensitivity
 
     def predict_proba(self, X):
         if isinstance(X, np.ndarray):
@@ -266,6 +270,10 @@ class RobustRollingOutlierLookahead(BaseEstimator, OutlierMixin, Detector):
         
         # Реализуем через проверку: "упало" ли значение обратно?
         # Если последующие точки подтверждают новый уровень, зануляем z-score для текущей точки.
+        if half_w < 1:
+            proba = expit(self.sensitivity * (np.abs(modified_z) - self.sigma_cutoff))
+            return np.nan_to_num(proba.values, nan=0.0)
+
         for col in X.columns:
             # Сдвигаем ряд назад, чтобы заглянуть в будущее для каждой точки
             future_values = np.column_stack([X[col].shift(-i).values for i in range(1, half_w + 1)])

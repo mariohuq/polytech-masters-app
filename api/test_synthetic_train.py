@@ -198,3 +198,38 @@ def test_score_produces_metrics():
     )
     assert "summary" in m
     assert "F1" in m["summary"]
+
+
+def test_spike_window_below_three_does_not_crash():
+    """Подбор мог выставить window=1; детектор должен поднять до 3 и не падать."""
+    names = ["x"]
+    bounds = {"x": (-10.0, 10.0)}
+    base = {
+        "transformer": {"class": "high_pass", "params": {}},
+        "models": {
+            "out-of-bound": {"class": "bounds", "params": {"bounds": bounds}},
+            "spike": {
+                "class": "robust_rolling_lookahead",
+                "params": {"window": 1, "sigma_cutoff": 3.0, "sensitivity": 1.5},
+            },
+            "glitch": {
+                "class": "probabilistic_stuck",
+                "params": {
+                    "window_size": 12,
+                    "expected_noise": 0.3,
+                    "decision_threshold": 0.7,
+                },
+            },
+        },
+    }
+    m = score_hyperparameters(
+        base,
+        seed=3,
+        n_steps=400,
+        sensor_names=names,
+        bounds=bounds,
+        window_size=30,
+        stride=2,
+        match_window=3,
+    )
+    assert m["n_predicted"] >= 0

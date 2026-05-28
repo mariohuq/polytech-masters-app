@@ -121,5 +121,10 @@ def validate_ranges(
         kind: ParamKind = spec["kind"]
         if kind == "int":
             min_v, max_v = int(round(min_v)), int(round(max_v))
+        if key == "models.spike.params.window":
+            if min_v < 3:
+                raise ValueError("Spike window: min должен быть не меньше 3")
+            if max_v < 3:
+                raise ValueError("Spike window: max должен быть не меньше 3")
         out[key] = {"min": min_v, "max": max_v, "points": points}
     return out

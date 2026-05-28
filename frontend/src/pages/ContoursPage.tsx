@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type LoopSummary, type SensorIn } from "../api/client";
 
@@ -18,8 +18,31 @@ export default function ContoursPage() {
     { id_str: "T1", low: -30, high: 30 },
     { id_str: "P1", low: -30, high: 30 },
   ]);
+  const [sourceUri, setSourceUri] = useState("");
+  const [sourceUriManual, setSourceUriManual] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [createdUrls, setCreatedUrls] = useState<Record<string, string> | null>(null);
+
+  const activeSensors = useMemo(
+    () => sensors.filter((s) => s.id_str.trim()),
+    [sensors],
+  );
+
+  useEffect(() => {
+    if (!showForm || sourceUriManual || activeSensors.length === 0) return;
+    let cancelled = false;
+    api
+      .defaultSourceUri(seed, activeSensors)
+      .then(({ source_uri }) => {
+        if (!cancelled) setSourceUri(source_uri);
+      })
+      .catch(() => {
+        /* preview optional */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showForm, seed, activeSensors, sourceUriManual]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,10 +67,12 @@ export default function ContoursPage() {
     setError(null);
     setCreatedUrls(null);
     try {
+      const trimmedUri = sourceUri.trim();
       const loop = await api.createLoop({
         ui_name: uiName,
         seed,
-        sensors: sensors.filter((s) => s.id_str.trim()),
+        sensors: activeSensors,
+        ...(trimmedUri ? { source_uri: trimmedUri } : {}),
         infer_config: {
           buffer: { window_size: windowSize, stride },
           filters: {
@@ -79,9 +104,24 @@ export default function ContoursPage() {
       <header className="page-header flex-between">
         <div>
           <h2>Контуры датчиков</h2>
-          <p>Создание контура: имя, seed источника, датчики с границами, буфер инференса.</p>
+          <p>
+            Создание контура: имя, seed, source URI (можно изменить), датчики с границами, буфер
+            инференса.
+          </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            setShowForm((v) => {
+              if (!v) {
+                setSourceUriManual(false);
+                setSourceUri("");
+              }
+              return !v;
+            });
+          }}
+        >
           {showForm ? "Отмена" : "+ Контур"}
         </button>
       </header>
@@ -132,6 +172,34 @@ export default function ContoursPage() {
               <label>Stride</label>
               <input type="number" value={stride} onChange={(e) => setStride(Number(e.target.value))} />
             </div>
+          </div>
+          <div className="field" style={{ marginTop: "0.75rem" }}>
+            <label htmlFor="source-uri">Source URI (WebSocket)</label>
+            <input
+              id="source-uri"
+              className="mono"
+              value={sourceUri}
+              onChange={(e) => {
+                setSourceUriManual(true);
+                setSourceUri(e.target.value);
+              }}
+              placeholder="/api/ws/mock/sensors?seed=…"
+              spellCheck={false}
+            />
+            <p style={{ fontSize: "0.8rem", color: "var(--muted)", margin: "0.35rem 0 0" }}>
+              Подставляется автоматически из seed и датчиков. Очистите поле — при создании снова
+              возьмётся значение по умолчанию.
+            </p>
+            {sourceUriManual && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ marginTop: "0.35rem" }}
+                onClick={() => setSourceUriManual(false)}
+              >
+                Вернуть по умолчанию
+              </button>
+            )}
           </div>
           <h4 style={{ margin: "0.5rem 0" }}>Датчики (id + границы)</h4>
           {sensors.map((s, i) => (

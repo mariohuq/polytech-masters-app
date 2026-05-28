@@ -58,6 +58,10 @@ export const api = {
   readiness: () => request<{ status: string; models: string[] }>("/readiness"),
 
   listLoops: () => request<{ loops: LoopSummary[] }>("/api/loops"),
+  defaultSourceUri: (seed: number, sensors: SensorIn[]) =>
+    request<{ source_uri: string }>(
+      `/api/loops/default-source-uri?seed=${seed}&sensors=${encodeURIComponent(JSON.stringify(sensors))}`,
+    ),
   getLoop: (id: number) => request<LoopDetail>(`/api/loops/${id}`),
   createLoop: (body: {
     ui_name: string;
