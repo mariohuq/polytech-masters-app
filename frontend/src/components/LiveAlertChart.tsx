@@ -46,12 +46,75 @@ const CHART_Y_AXIS_WIDTH = 50;
 
 type SeriesPoint = { t: number; v: number };
 type AlertMark = { t: number; kind: string };
+type EventMark = { t: number; sensor: string; kind: string };
+type InexactStats = { tp: number; fp: number; fn: number; precision: number; recall: number };
+const INEXACT_WINDOW_MS = 10_000;
 
 type ChartStore = {
   series: Record<string, SeriesPoint[]>;
   alerts: Record<string, AlertMark[]>;
   groundTruth: Record<string, AlertMark[]>;
 };
+
+function computeInexactStats(
+  groundTruth: EventMark[],
+  predicted: EventMark[],
+  windowMs: number,
+): InexactStats {
+  const gtByKey = new Map<string, number[]>();
+  const predByKey = new Map<string, number[]>();
+  const keys = new Set<string>();
+
+  for (const e of groundTruth) {
+    const key = `${e.sensor}\u0000${e.kind}`;
+    keys.add(key);
+    const arr = gtByKey.get(key) ?? [];
+    arr.push(e.t);
+    gtByKey.set(key, arr);
+  }
+  for (const e of predicted) {
+    const key = `${e.sensor}\u0000${e.kind}`;
+    keys.add(key);
+    const arr = predByKey.get(key) ?? [];
+    arr.push(e.t);
+    predByKey.set(key, arr);
+  }
+
+  let tp = 0;
+  let fp = 0;
+  let fn = 0;
+
+  for (const key of keys) {
+    const gt = (gtByKey.get(key) ?? []).slice().sort((a, b) => a - b);
+    const pred = (predByKey.get(key) ?? []).slice().sort((a, b) => a - b);
+    const matchedGt = new Set<number>();
+    const matchedPred = new Set<number>();
+
+    let i = 0;
+    let j = 0;
+    while (i < gt.length && j < pred.length) {
+      const dt = pred[j] - gt[i];
+      if (Math.abs(dt) <= windowMs) {
+        matchedGt.add(i);
+        matchedPred.add(j);
+        i += 1;
+        j += 1;
+      } else if (dt < -windowMs) {
+        j += 1;
+      } else {
+        i += 1;
+      }
+    }
+
+    tp += matchedPred.size;
+    fp += pred.length - matchedPred.size;
+    fn += gt.length - matchedGt.size;
+  }
+
+  const precision = tp + fp > 0 ? tp / (tp + fp) : 0;
+  const recall = tp + fn > 0 ? tp / (tp + fn) : 0;
+  return { tp, fp, fn, precision, recall };
+}
 
 function emptyStore(sensorNames: string[]): ChartStore {
   const series: Record<string, SeriesPoint[]> = {};
@@ -389,9 +452,12 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
   const [alertsBySensor, setAlertsBySensor] = useState<Record<string, AlertMark[]>>({});
   const [groundTruthBySensor, setGroundTruthBySensor] = useState<Record<string, AlertMark[]>>({});
   const [showGroundTruth, setShowGroundTruth] = useState(true);
+  const [inexactStats, setInexactStats] = useState<InexactStats | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const storeRef = useRef<ChartStore>(emptyStore(sensorNames));
+  const gtHistoryRef = useRef<EventMark[]>([]);
+  const predHistoryRef = useRef<EventMark[]>([]);
   const onAlertRef = useRef(onAlert);
   const hasDataRef = useRef(false);
   onAlertRef.current = onAlert;
@@ -405,6 +471,9 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
     setPointsBySensor({});
     setAlertsBySensor({});
     setGroundTruthBySensor({});
+    gtHistoryRef.current = [];
+    predHistoryRef.current = [];
+    setInexactStats(null);
   }, [sensorsKey]);
 
   const stop = useCallback(() => {
@@ -421,6 +490,9 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
     setPointsBySensor({});
     setAlertsBySensor({});
     setGroundTruthBySensor({});
+    gtHistoryRef.current = [];
+    predHistoryRef.current = [];
+    setInexactStats(null);
     storeRef.current = emptyStore(sensors);
 
     const url = `${WS_BASE}/api/ws/chart?loop_id=${loopId}`;
@@ -451,6 +523,7 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
             for (const mark of gt) {
               const arr = store.groundTruth[mark.sensor] ?? (store.groundTruth[mark.sensor] = []);
               pushAlert(arr, { t, kind: mark.kind });
+              gtHistoryRef.current.push({ t, sensor: mark.sensor, kind: mark.kind });
             }
           }
           if (!hasDataRef.current) {
@@ -463,6 +536,7 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
           const kind = msg.kind as string;
           const arr = store.alerts[sensor] ?? (store.alerts[sensor] = []);
           pushAlert(arr, { t, kind });
+          predHistoryRef.current.push({ t, sensor, kind });
           onAlertRef.current?.({
             sensor,
             kind,
@@ -492,6 +566,9 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
       setPointsBySensor((prev) => syncPoints(prev, store, sensors));
       setAlertsBySensor((prev) => syncMarks(prev, store, sensors, "alerts"));
       setGroundTruthBySensor((prev) => syncMarks(prev, store, sensors, "groundTruth"));
+      setInexactStats(
+        computeInexactStats(gtHistoryRef.current, predHistoryRef.current, INEXACT_WINDOW_MS),
+      );
     };
     tick();
     const id = window.setInterval(tick, SYNC_MS);
@@ -523,6 +600,16 @@ function LiveAlertChart({ loopId, sensorNames, onAlert }: Props) {
             />
             Истинные метки
           </label>
+          {showGroundTruth && inexactStats && (
+            <span
+              className="badge ok"
+              title={`TP=${inexactStats.tp}, FP=${inexactStats.fp}, FN=${inexactStats.fn}, window=${INEXACT_WINDOW_MS}ms`}
+            >
+              inexact P{" "}
+              {inexactStats.tp + inexactStats.fp > 0 ? inexactStats.precision.toFixed(2) : "-"} / R{" "}
+              {inexactStats.tp + inexactStats.fn > 0 ? inexactStats.recall.toFixed(2) : "-"}
+            </span>
+          )}
           {status === "live" && <span className="badge ok">live</span>}
           {status === "live" ? (
             <button type="button" className="btn btn-danger btn-sm" onClick={stop}>

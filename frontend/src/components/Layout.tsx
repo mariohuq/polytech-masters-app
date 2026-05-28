@@ -14,6 +14,7 @@ export default function Layout() {
           </NavLink>
           <NavLink to="/contours">Контуры</NavLink>
           <NavLink to="/stream">Mock-стрим</NavLink>
+          <NavLink to="/source-uri">Генератор URI</NavLink>
         </nav>
       </aside>
       <main className="main">

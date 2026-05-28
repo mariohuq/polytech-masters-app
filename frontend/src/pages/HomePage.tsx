@@ -73,6 +73,9 @@ export default function HomePage() {
             <Link to="/stream">Mock-стрим</Link> — только параметр <code>seed</code>
           </li>
           <li>
+            <Link to="/source-uri">Генератор URI</Link> — конструктор адресов для обоих генераторов
+          </li>
+          <li>
             Swagger API:{" "}
             <a href="http://127.0.0.1:8765/docs" target="_blank" rel="noreferrer">
               /docs
