@@ -213,6 +213,15 @@ a:hover {
   background: var(--accent-hover);
 }
 
+.btn-success {
+  background: #1a7f4b;
+  color: #fff;
+}
+
+.btn-success:hover {
+  background: #156b3f;
+}
+
 .btn-ghost {
   background: transparent;
   color: var(--muted);

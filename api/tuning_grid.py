@@ -20,6 +20,12 @@ TUNING_PARAM_SPECS: list[dict[str, Any]] = [
         "default": {"min": 2.5, "max": 3.5, "points": 3},
     },
     {
+        "key": "models.spike.params.sensitivity",
+        "label": "Spike — sensitivity",
+        "kind": "float",
+        "default": {"min": 1.0, "max": 2.0, "points": 3},
+    },
+    {
         "key": "models.glitch.params.window_size",
         "label": "Glitch — размер окна",
         "kind": "int",
@@ -30,6 +36,12 @@ TUNING_PARAM_SPECS: list[dict[str, Any]] = [
         "label": "Glitch — порог",
         "kind": "float",
         "default": {"min": 0.6, "max": 0.8, "points": 3},
+    },
+    {
+        "key": "models.glitch.params.expected_noise",
+        "label": "Glitch — expected noise",
+        "kind": "float",
+        "default": {"min": 0.1, "max": 0.5, "points": 3},
     },
 ]
 
@@ -126,5 +138,8 @@ def validate_ranges(
                 raise ValueError("Spike window: min должен быть не меньше 3")
             if max_v < 3:
                 raise ValueError("Spike window: max должен быть не меньше 3")
+        if key == "models.glitch.params.expected_noise":
+            if min_v <= 0 or max_v <= 0:
+                raise ValueError("Glitch expected_noise: min и max должны быть > 0")
         out[key] = {"min": min_v, "max": max_v, "points": points}
     return out

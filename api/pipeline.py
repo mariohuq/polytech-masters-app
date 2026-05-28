@@ -20,10 +20,23 @@ from infer.implementation import (
     Inferist,
     PklDetectRegistry,
 )
-from infer.types import Detect, Infer 
-from loops.types import Loop  
+from infer.types import Detect, Infer
+from loops.types import Loop
 
-def build_inferist(loop: Loop) -> Infer:
+
+def load_detect_for_loop(loop: Loop) -> Detect:
+    if loop.current_model is None:
+        raise ValueError("Текущая модель не задана")
+    detect: Detect = joblib.load(io.BytesIO(loop.current_model.blob_model_pkl))
+    if isinstance(detect, CompositeDetect):
+        buf_cfg = (loop.infer_config or {}).get("buffer") or {}
+        detect.refit_every = max(1, int(buf_cfg.get("refit_every", 3)))
+        detect.is_fitted = False
+        detect._call_count = 0
+    return detect
+
+
+def build_inferist(loop: Loop, registry: PklDetectRegistry | None = None) -> Infer:
     cfg = loop.infer_config or {}
     buf_cfg = cfg.get("buffer") or {}
     window_size = int(buf_cfg.get("window_size", 50))
@@ -45,14 +58,11 @@ def build_inferist(loop: Loop) -> Infer:
         else:
             raise ValueError(f"Unknown filter: {cls!r}")
 
-    if loop.current_model is None:
-        raise ValueError("Текущая модель не задана")
-
-    detect: Detect = joblib.load(io.BytesIO(loop.current_model.blob_model_pkl))
-    if isinstance(detect, CompositeDetect):
-        refit_every = int(buf_cfg.get("refit_every", 3))
-        detect.refit_every = max(1, refit_every)
-    registry = PklDetectRegistry(detect)
+    if registry is None:
+        registry = PklDetectRegistry(
+            load_detect_for_loop(loop),
+            model_id=loop.current_model.id if loop.current_model else None,
+        )
     buffer = FixedSizeBuffer(window_size=window_size, stride=stride)
     alert_filter = ChainFilter(*filters) if filters else ChainFilter()
     return Inferist(buffer=buffer, registry=registry, a_filter=alert_filter)

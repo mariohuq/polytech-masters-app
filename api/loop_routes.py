@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from api.deps import get_loop_repo, public_base_url
+from api.detect_registry_hub import reload_loop
 from api.mock_sensor_stream import (
     MockStreamParamsIn,
     build_mock_sensor_source_uri,
@@ -78,7 +79,7 @@ class TuningGridBody(BaseModel):
 
 
 class TrainSyntheticBody(BaseModel):
-    n_steps: int = Field(2000, ge=200, le=50_000)
+    n_steps: int = Field(400, ge=200, le=50_000)
     match_window: int = Field(5, ge=0, le=500)
     search_grid: dict[str, list] | None = Field(
         None,
@@ -369,6 +370,7 @@ def set_current(loop_id: int, body: SetCurrentBody) -> dict[str, Any]:
         get_loop_repo().set_current_model(loop_id, body.model_id)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    reload_loop(loop_id)
     return {"loop_id": loop_id, "current_model_id": body.model_id}
 
 
@@ -543,6 +545,7 @@ def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]
         )
         if body.set_current:
             get_loop_repo().set_current_model(loop_id, model.id)
+            reload_loop(loop_id)
         created_model = {
             "id": model.id,
             "ui_name": model.ui_name,

@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from collections import defaultdict, deque
 from typing import AsyncIterable, AsyncIterator, Callable, Iterable, TypeVar, get_args
 
@@ -56,13 +57,30 @@ class DummyRegistry(DetectorRegistry):
 
 
 class PklDetectRegistry(DetectorRegistry):
-    """Реестр с одним загруженным Detect (горячая замена — подмена blob в БД)."""
+    """Реестр с одним загруженным Detect (горячая замена через set_detect)."""
 
-    def __init__(self, detect: Detect):
+    def __init__(self, detect: Detect, *, model_id: int | None = None):
+        self._lock = threading.Lock()
         self._detect = detect
+        self._model_id = model_id
+
+    def set_detect(self, detect: Detect, *, model_id: int | None = None) -> None:
+        if isinstance(detect, CompositeDetect):
+            detect.is_fitted = False
+            detect._call_count = 0
+        with self._lock:
+            self._detect = detect
+            if model_id is not None:
+                self._model_id = model_id
 
     def get_current_model(self) -> Detect:
-        return self._detect
+        with self._lock:
+            return self._detect
+
+    @property
+    def model_id(self) -> int | None:
+        with self._lock:
+            return self._model_id
 
 
 def _flatmap(fn: Callable[[T], Iterable[U]], inp: AsyncIterable[T]) -> AsyncIterable[U]:
@@ -185,7 +203,7 @@ class CompositeDetect(Detect):
         transformer: Transformer,
         models: dict[AlertKind, Detector],
         *,
-        refit_every: int = 3,
+        refit_every: int = 20,
     ):
         self.transformer = transformer
         self.models = models
@@ -196,7 +214,7 @@ class CompositeDetect(Detect):
     def __setstate__(self, state: dict) -> None:
         self.__dict__.update(state)
         if not hasattr(self, "refit_every"):
-            self.refit_every = 3
+            self.refit_every = 20
         if not hasattr(self, "_call_count"):
             self._call_count = 0
 

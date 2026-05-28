@@ -28,8 +28,10 @@ SearchMethod = Literal["grid", "random"]
 DEFAULT_TUNING_GRID: dict[str, list[Any]] = {
     "models.spike.params.window": [21, 25, 31],
     "models.spike.params.sigma_cutoff": [2.5, 3.0, 3.5],
+    "models.spike.params.sensitivity": [1.0, 1.5, 2.0],
     "models.glitch.params.window_size": [10, 15, 20],
     "models.glitch.params.decision_threshold": [0.6, 0.7, 0.8],
+    "models.glitch.params.expected_noise": [0.1, 0.3, 0.5],
 }
 
 _SYNTHETIC_T0 = datetime(2020, 1, 1)

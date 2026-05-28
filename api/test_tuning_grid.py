@@ -8,7 +8,12 @@ for p in (_API.parent, _API.parent / "src"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
-from api.tuning_grid import ranges_to_search_grid, sample_range, validate_ranges
+from api.tuning_grid import (
+    TUNING_PARAM_SPECS,
+    ranges_to_search_grid,
+    sample_range,
+    validate_ranges,
+)
 
 
 def test_sample_range_int_unique():
@@ -25,6 +30,12 @@ def test_ranges_to_search_grid():
     grid = ranges_to_search_grid(ranges)
     assert "models.spike.params.window" in grid
     assert len(grid["models.spike.params.window"]) == 3
+
+
+def test_tuning_specs_include_sensitivity_and_expected_noise():
+    keys = {s["key"] for s in TUNING_PARAM_SPECS}
+    assert "models.spike.params.sensitivity" in keys
+    assert "models.glitch.params.expected_noise" in keys
 
 
 def test_validate_ranges_rejects_bad_points():

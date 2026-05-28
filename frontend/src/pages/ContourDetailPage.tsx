@@ -26,6 +26,7 @@ export default function ContourDetailPage() {
   const [tunedModelName, setTunedModelName] = useState("");
   const [tuningTrials, setTuningTrials] = useState(32);
   const [tuningRunning, setTuningRunning] = useState(false);
+  const [tuningSucceeded, setTuningSucceeded] = useState(false);
 
   const load = useCallback(async () => {
     if (!loopId) return;
@@ -111,6 +112,7 @@ export default function ContourDetailPage() {
 
   function updateTuningRanges(ranges: Record<string, TuningRange>) {
     if (!tuningGrid) return;
+    setTuningSucceeded(false);
     setTuningGrid({
       ...tuningGrid,
       ranges,
@@ -121,6 +123,7 @@ export default function ContourDetailPage() {
   async function runTuning() {
     if (!loop) return;
     setTuningRunning(true);
+    setTuningSucceeded(false);
     setError(null);
     try {
       await api.saveTuningGrid(loop.id, tuningGrid?.ranges ?? {});
@@ -132,9 +135,11 @@ export default function ContourDetailPage() {
         n_trials: tuningTrials,
       });
       setTunedModelName("");
+      setTuningSucceeded(true);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка подбора");
+      setTuningSucceeded(false);
     } finally {
       setTuningRunning(false);
     }
@@ -264,11 +269,19 @@ export default function ContourDetailPage() {
                   </label>
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
+                    className={
+                      tuningSucceeded
+                        ? "btn btn-success btn-sm"
+                        : "btn btn-primary btn-sm"
+                    }
                     disabled={tuningRunning}
                     onClick={() => void runTuning()}
                   >
-                    {tuningRunning ? "Подбор…" : "Подобрать и добавить модель"}
+                    {tuningRunning
+                      ? "Подбор…"
+                      : tuningSucceeded
+                        ? "Подобрано!"
+                        : "Подобрать и добавить модель"}
                   </button>
                 </div>
               </>

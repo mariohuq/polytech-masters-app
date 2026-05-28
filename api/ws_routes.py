@@ -7,7 +7,9 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from api.anomaly_persist import AnomalyPersistWorker, AnomalySaveJob
 from api.deps import get_loop_repo
-from api.pipeline import build_inferist
+from api.detect_registry_hub import register, unregister
+from api.pipeline import build_inferist, load_detect_for_loop
+from infer.implementation import PklDetectRegistry
 from api.ws_source import read_observation_frames, read_observations
 from data import Alert, Observation
 
@@ -39,7 +41,12 @@ async def ws_chart(
         await websocket.close(code=4400)
         return
 
-    infer = build_inferist(loop)
+    registry = PklDetectRegistry(
+        load_detect_for_loop(loop),
+        model_id=loop.current_model.id,
+    )
+    register(loop_id, registry)
+    infer = build_inferist(loop, registry=registry)
     queue: asyncio.Queue[Observation | None] = asyncio.Queue(maxsize=32)
 
     async def _from_queue() -> AsyncIterator[Observation]:
@@ -49,7 +56,6 @@ async def ws_chart(
                 return
             yield obs
 
-    model_id = loop.current_model.id if loop.current_model else None
     persist = AnomalyPersistWorker()
     persist.start()
 
@@ -66,7 +72,7 @@ async def ws_chart(
                 persist.enqueue(
                     AnomalySaveJob(
                         loop_id=loop_id,
-                        model_id=model_id,
+                        model_id=registry.model_id,
                         sensor_id=alert.sensorname,
                         kind_str=alert.kind,
                         timestamp=ts_str,
@@ -103,6 +109,7 @@ async def ws_chart(
             pass
         await websocket.close(code=1011)
     finally:
+        unregister(loop_id, registry)
         try:
             queue.put_nowait(None)
         except asyncio.QueueFull:
