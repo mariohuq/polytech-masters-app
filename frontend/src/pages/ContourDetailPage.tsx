@@ -19,8 +19,12 @@ export default function ContourDetailPage() {
   const [freshIds, setFreshIds] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [modelName, setModelName] = useState("");
-  const [hyperJson, setHyperJson] = useState("{}");
-  const [copyFrom, setCopyFrom] = useState<number | "">("");
+  const [spikeWindow, setSpikeWindow] = useState(15);
+  const [spikeSigmaCutoff, setSpikeSigmaCutoff] = useState(3.0);
+  const [spikeSensitivity, setSpikeSensitivity] = useState(1.5);
+  const [glitchWindowSize, setGlitchWindowSize] = useState(8);
+  const [glitchExpectedNoise, setGlitchExpectedNoise] = useState(0.3);
+  const [glitchDecisionThreshold, setGlitchDecisionThreshold] = useState(0.7);
   const [tuningGrid, setTuningGrid] = useState<TuningGridState | null>(null);
   const [tuningSaving, setTuningSaving] = useState(false);
   const [tunedModelName, setTunedModelName] = useState("");
@@ -47,8 +51,24 @@ export default function ContourDetailPage() {
 
   useEffect(() => {
     load();
-    api.modelTemplate().then((t) => setHyperJson(JSON.stringify(t.hyperparameters, null, 2)));
   }, [load]);
+
+  useEffect(() => {
+    if (!loop) return;
+    const src =
+      loop.models.find((m) => m.is_current) ??
+      loop.models[loop.models.length - 1];
+    const hp = (src?.hyperparameters ?? {}) as Record<string, unknown>;
+    const models = (hp.models ?? {}) as Record<string, any>;
+    const spike = (models.spike?.params ?? {}) as Record<string, unknown>;
+    const glitch = (models.glitch?.params ?? {}) as Record<string, unknown>;
+    if (typeof spike.window === "number") setSpikeWindow(spike.window);
+    if (typeof spike.sigma_cutoff === "number") setSpikeSigmaCutoff(spike.sigma_cutoff);
+    if (typeof spike.sensitivity === "number") setSpikeSensitivity(spike.sensitivity);
+    if (typeof glitch.window_size === "number") setGlitchWindowSize(glitch.window_size);
+    if (typeof glitch.expected_noise === "number") setGlitchExpectedNoise(glitch.expected_noise);
+    if (typeof glitch.decision_threshold === "number") setGlitchDecisionThreshold(glitch.decision_threshold);
+  }, [loop]);
 
   const alertDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingLiveAlertRef = useRef<{
@@ -149,16 +169,43 @@ export default function ContourDetailPage() {
     e.preventDefault();
     if (!loop) return;
     try {
-      const hyperparameters = JSON.parse(hyperJson) as Record<string, unknown>;
+      const bounds: Record<string, [number, number]> = {};
+      for (const s of loop.sensors) {
+        bounds[s.id_str] = [
+          s.low ?? -1e9,
+          s.high ?? 1e9,
+        ];
+      }
+      const hyperparameters: Record<string, unknown> = {
+        transformer: { class: "high_pass", params: {} },
+        models: {
+          "out-of-bound": { class: "out-of-bound", params: { bounds } },
+          spike: {
+            class: "spike",
+            params: {
+              window: Math.max(3, Math.round(spikeWindow)),
+              sigma_cutoff: spikeSigmaCutoff,
+              sensitivity: spikeSensitivity,
+            },
+          },
+          glitch: {
+            class: "glitch",
+            params: {
+              window_size: Math.max(1, Math.round(glitchWindowSize)),
+              expected_noise: Math.max(0.000001, glitchExpectedNoise),
+              decision_threshold: glitchDecisionThreshold,
+            },
+          },
+        },
+      };
       await api.addModel(loop.id, {
         ui_name: modelName,
         hyperparameters,
-        copy_from_model_id: copyFrom === "" ? undefined : Number(copyFrom),
       });
       setModelName("");
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ошибка JSON / API");
+      setError(err instanceof Error ? err.message : "Ошибка сохранения модели");
     }
   }
 
@@ -288,37 +335,43 @@ export default function ContourDetailPage() {
           </div>
 
           <form className="card" onSubmit={addModel}>
-            <h3>Добавить модель (composite, JSON)</h3>
+            <h3>Добавить модель</h3>
             <div className="grid-2">
               <div className="field">
                 <label>Имя</label>
                 <input value={modelName} onChange={(e) => setModelName(e.target.value)} required />
               </div>
+              <div className="field" />
+            </div>
+            <h4 style={{ margin: "0.75rem 0 0.5rem" }}>Spike</h4>
+            <div className="grid-2">
               <div className="field">
-                <label>Скопировать гиперпараметры из model id</label>
-                <select
-                  value={copyFrom}
-                  onChange={(e) =>
-                    setCopyFrom(e.target.value === "" ? "" : Number(e.target.value))
-                  }
-                >
-                  <option value="">—</option>
-                  {loop.models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.ui_name} (#{m.id})
-                    </option>
-                  ))}
-                </select>
+                <label>window</label>
+                <input type="number" min={3} step={1} value={spikeWindow} onChange={(e) => setSpikeWindow(Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label>sigma_cutoff</label>
+                <input type="number" step={0.1} value={spikeSigmaCutoff} onChange={(e) => setSpikeSigmaCutoff(Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label>sensitivity</label>
+                <input type="number" step={0.1} value={spikeSensitivity} onChange={(e) => setSpikeSensitivity(Number(e.target.value))} />
               </div>
             </div>
-            <div className="field">
-              <label>hyperparameters (JSON)</label>
-              <textarea
-                value={hyperJson}
-                onChange={(e) => setHyperJson(e.target.value)}
-                rows={12}
-                style={{ width: "100%", fontFamily: "ui-monospace, monospace", fontSize: "0.8rem" }}
-              />
+            <h4 style={{ margin: "0.75rem 0 0.5rem" }}>Glitch</h4>
+            <div className="grid-2">
+              <div className="field">
+                <label>window_size</label>
+                <input type="number" min={1} step={1} value={glitchWindowSize} onChange={(e) => setGlitchWindowSize(Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label>expected_noise</label>
+                <input type="number" min={0} step={0.01} value={glitchExpectedNoise} onChange={(e) => setGlitchExpectedNoise(Number(e.target.value))} />
+              </div>
+              <div className="field">
+                <label>decision_threshold</label>
+                <input type="number" min={0} max={1} step={0.01} value={glitchDecisionThreshold} onChange={(e) => setGlitchDecisionThreshold(Number(e.target.value))} />
+              </div>
             </div>
             <button type="submit" className="btn btn-primary">
               Сохранить модель (pkl)
