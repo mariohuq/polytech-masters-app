@@ -4,9 +4,10 @@ import copy
 import itertools
 import sys
 from collections import deque
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Literal
 
 import numpy as np
 
@@ -22,12 +23,16 @@ from infer.types import Detect
 from api.generator import MockSeriesGenerator
 from api.model_factory import MODEL_CLASS_COMPOSITE, build_detect
 
+SearchMethod = Literal["grid", "random"]
+
 DEFAULT_TUNING_GRID: dict[str, list[Any]] = {
     "models.spike.params.window": [21, 25, 31],
     "models.spike.params.sigma_cutoff": [2.5, 3.0, 3.5],
     "models.glitch.params.window_size": [10, 15, 20],
     "models.glitch.params.decision_threshold": [0.6, 0.7, 0.8],
 }
+
+_SYNTHETIC_T0 = datetime(2020, 1, 1)
 
 
 def _set_nested(obj: dict[str, Any], dotted: str, value: Any) -> None:
@@ -40,9 +45,18 @@ def _set_nested(obj: dict[str, Any], dotted: str, value: Any) -> None:
     cur[parts[-1]] = value
 
 
+def count_grid_combinations(grid: dict[str, list[Any]]) -> int:
+    if not grid:
+        return 1
+    n = 1
+    for values in grid.values():
+        n *= max(1, len(values))
+    return n
+
+
 def iter_grid(
     base: dict[str, Any], grid: dict[str, list[Any]]
-) -> Iterable[dict[str, Any]]:
+) -> Iterator[dict[str, Any]]:
     if not grid:
         yield copy.deepcopy(base)
         return
@@ -51,6 +65,27 @@ def iter_grid(
         hp = copy.deepcopy(base)
         for k, v in zip(keys, combo):
             _set_nested(hp, k, v)
+        yield hp
+
+
+def iter_random_grid(
+    base: dict[str, Any],
+    grid: dict[str, list[Any]],
+    n_trials: int,
+    rng: np.random.Generator,
+) -> Iterator[dict[str, Any]]:
+    """Случайная выборка комбинаций: по одному значению из списка на каждый ключ."""
+    if not grid:
+        yield copy.deepcopy(base)
+        return
+    keys = list(grid.keys())
+    for _ in range(max(1, n_trials)):
+        hp = copy.deepcopy(base)
+        for k in keys:
+            choices = grid[k]
+            if not choices:
+                continue
+            _set_nested(hp, k, choices[int(rng.integers(0, len(choices)))])
         yield hp
 
 
@@ -83,6 +118,21 @@ def _window_from_buffer(buf: deque[Observation]) -> Window:
     )
 
 
+def prepare_labelled_episode(
+    *,
+    seed: int,
+    n_steps: int,
+    sensor_names: list[str],
+    bounds: dict[str, tuple[float, float]],
+) -> tuple[list[Alert], list[Observation]]:
+    """Один раз сгенерировать синтетику и истинные метки для всех trials."""
+    values, ground_truth = MockSeriesGenerator.episode_from_seed(
+        seed, n_steps, sensor_names, bounds
+    )
+    observations = _observations_from_matrix(values, sensor_names, _SYNTHETIC_T0)
+    return ground_truth, observations
+
+
 def run_detect_offline(
     detect: Detect,
     observations: list[Observation],
@@ -109,23 +159,16 @@ def run_detect_offline(
     return alerts
 
 
-def score_hyperparameters(
+def score_on_labelled_episode(
     hyperparams: dict[str, Any],
     *,
-    seed: int,
-    n_steps: int,
-    sensor_names: list[str],
-    bounds: dict[str, tuple[float, float]],
+    ground_truth: list[Alert],
+    observations: list[Observation],
     window_size: int,
     stride: int,
     match_window: int,
     model_class: str = MODEL_CLASS_COMPOSITE,
 ) -> dict[str, Any]:
-    values, ground_truth = MockSeriesGenerator.episode_from_seed(
-        seed, n_steps, sensor_names, bounds
-    )
-    t0 = datetime(2020, 1, 1)
-    observations = _observations_from_matrix(values, sensor_names, t0)
     detect = build_detect(model_class, hyperparams)
     if isinstance(detect, CompositeDetect):
         detect.is_fitted = False
@@ -148,6 +191,35 @@ def score_hyperparameters(
     }
 
 
+def score_hyperparameters(
+    hyperparams: dict[str, Any],
+    *,
+    seed: int,
+    n_steps: int,
+    sensor_names: list[str],
+    bounds: dict[str, tuple[float, float]],
+    window_size: int,
+    stride: int,
+    match_window: int,
+    model_class: str = MODEL_CLASS_COMPOSITE,
+) -> dict[str, Any]:
+    ground_truth, observations = prepare_labelled_episode(
+        seed=seed,
+        n_steps=n_steps,
+        sensor_names=sensor_names,
+        bounds=bounds,
+    )
+    return score_on_labelled_episode(
+        hyperparams,
+        ground_truth=ground_truth,
+        observations=observations,
+        window_size=window_size,
+        stride=stride,
+        match_window=match_window,
+        model_class=model_class,
+    )
+
+
 def tune_hyperparameters(
     base_hyperparams: dict[str, Any],
     *,
@@ -160,20 +232,40 @@ def tune_hyperparameters(
     match_window: int,
     search_grid: dict[str, list[Any]] | None = None,
     model_class: str = MODEL_CLASS_COMPOSITE,
+    search_method: SearchMethod = "random",
+    n_trials: int = 32,
+    tuning_seed: int | None = None,
 ) -> dict[str, Any]:
     grid = search_grid if search_grid is not None else DEFAULT_TUNING_GRID
+    grid_size = count_grid_combinations(grid)
+
+    ground_truth, observations = prepare_labelled_episode(
+        seed=seed,
+        n_steps=n_steps,
+        sensor_names=sensor_names,
+        bounds=bounds,
+    )
+
+    if search_method == "grid":
+        candidates = list(iter_grid(base_hyperparams, grid))
+    else:
+        rng = np.random.default_rng(
+            tuning_seed if tuning_seed is not None else int(seed)
+        )
+        candidates = list(
+            iter_random_grid(base_hyperparams, grid, n_trials, rng)
+        )
+
     best_hp: dict[str, Any] | None = None
     best_score = -1.0
     best_metrics: dict[str, Any] | None = None
     trials: list[dict[str, Any]] = []
 
-    for candidate in iter_grid(base_hyperparams, grid):
-        metrics = score_hyperparameters(
+    for candidate in candidates:
+        metrics = score_on_labelled_episode(
             candidate,
-            seed=seed,
-            n_steps=n_steps,
-            sensor_names=sensor_names,
-            bounds=bounds,
+            ground_truth=ground_truth,
+            observations=observations,
             window_size=window_size,
             stride=stride,
             match_window=match_window,
@@ -193,4 +285,7 @@ def tune_hyperparameters(
         "metrics": best_metrics,
         "trials": trials,
         "search_grid": grid,
+        "search_method": search_method,
+        "n_trials": len(trials),
+        "grid_size": grid_size,
     }

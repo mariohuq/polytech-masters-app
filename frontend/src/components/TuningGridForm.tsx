@@ -124,7 +124,8 @@ export default function TuningGridForm({ data, onChange, disabled }: Props) {
         </table>
       </div>
       <p className="tuning-grid-meta">
-        Комбинаций в сетке: <strong>{totalCombos}</strong>
+        Полный перебор: <strong>{totalCombos}</strong> комбинаций · при подборе используется
+        случайный поиск по этой сетке на одном размеченном эпизоде
       </p>
     </div>
   );

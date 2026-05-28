@@ -24,6 +24,7 @@ export default function ContourDetailPage() {
   const [tuningGrid, setTuningGrid] = useState<TuningGridState | null>(null);
   const [tuningSaving, setTuningSaving] = useState(false);
   const [tunedModelName, setTunedModelName] = useState("");
+  const [tuningTrials, setTuningTrials] = useState(32);
   const [tuningRunning, setTuningRunning] = useState(false);
 
   const load = useCallback(async () => {
@@ -127,6 +128,8 @@ export default function ContourDetailPage() {
       await api.trainSynthetic(loop.id, {
         persist: true,
         ui_name: name || undefined,
+        search_method: "random",
+        n_trials: tuningTrials,
       });
       setTunedModelName("");
       await load();
@@ -234,8 +237,31 @@ export default function ContourDetailPage() {
                     value={tunedModelName}
                     onChange={(e) => setTunedModelName(e.target.value)}
                     disabled={tuningRunning}
-                    style={{ minWidth: 200, flex: 1 }}
+                    style={{ minWidth: 180, flex: 1 }}
                   />
+                  <label
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      fontSize: "0.82rem",
+                      color: "var(--muted)",
+                    }}
+                  >
+                    Trials
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={tuningTrials}
+                      onChange={(e) =>
+                        setTuningTrials(Math.max(1, Math.min(500, Number(e.target.value) || 32)))
+                      }
+                      disabled={tuningRunning}
+                      className="tuning-num"
+                      style={{ width: "4.5rem" }}
+                    />
+                  </label>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"

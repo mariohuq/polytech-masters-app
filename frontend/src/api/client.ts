@@ -118,6 +118,9 @@ export const api = {
       persist?: boolean;
       ui_name?: string;
       set_current?: boolean;
+      search_method?: "grid" | "random";
+      n_trials?: number;
+      tuning_seed?: number;
     },
   ) =>
     request<{

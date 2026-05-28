@@ -86,6 +86,20 @@ class TrainSyntheticBody(BaseModel):
         False,
         description="Сделать новую модель текущей после подбора",
     )
+    search_method: str = Field(
+        "random",
+        description="grid — полный перебор; random — случайная выборка из сетки",
+    )
+    n_trials: int = Field(
+        32,
+        ge=1,
+        le=500,
+        description="Число случайных комбинаций (для search_method=random)",
+    )
+    tuning_seed: int | None = Field(
+        None,
+        description="Seed для случайного поиска; по умолчанию seed контура",
+    )
 
 
 def _loop_to_dict(loop) -> dict[str, Any]:
@@ -457,6 +471,7 @@ def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]
         built = ranges_to_search_grid(saved)
         search_grid = built if built else None
 
+    method = body.search_method if body.search_method in ("grid", "random") else "random"
     result = tune_hyperparameters(
         base_hp,
         seed=int(seed),
@@ -468,6 +483,9 @@ def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]
         match_window=body.match_window,
         search_grid=search_grid,
         model_class=model_class,
+        search_method=method,
+        n_trials=body.n_trials,
+        tuning_seed=body.tuning_seed,
     )
 
     created_model: dict[str, Any] | None = None
