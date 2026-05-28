@@ -26,6 +26,23 @@ def _alert_to_json(a: Alert) -> dict[str, Any]:
     }
 
 
+def _offer_obs(queue: asyncio.Queue[Observation | None], obs: Observation) -> None:
+    """Keep latest observations under backpressure (drop oldest, not newest)."""
+    try:
+        queue.put_nowait(obs)
+        return
+    except asyncio.QueueFull:
+        pass
+    try:
+        queue.get_nowait()
+    except asyncio.QueueEmpty:
+        pass
+    try:
+        queue.put_nowait(obs)
+    except asyncio.QueueFull:
+        pass
+
+
 @router.websocket("/api/ws/chart")
 async def ws_chart(
     websocket: WebSocket,
@@ -96,10 +113,7 @@ async def ws_chart(
                     {"sensor": sensor, "kind": kind} for sensor, kind in ground_truth
                 ]
             await websocket.send_json(payload)
-            try:
-                queue.put_nowait(obs)
-            except asyncio.QueueFull:
-                pass
+            _offer_obs(queue, obs)
     except WebSocketDisconnect:
         pass
     except Exception as e:

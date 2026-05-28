@@ -76,7 +76,7 @@ async def mock_stream_sse(
     spike_scale: float | None = None,
     plateau_prob: float | None = None,
     plateau_len: int | None = None,
-    sleep_ms: float = Query(200.0, ge=0),
+    sleep_ms: float = Query(500.0, ge=0),
     use_time_bucket: bool = Query(False),
     bounds: str | None = Query(None, description="JSON: {sensor:[low,high]}"),
 ) -> StreamingResponse:

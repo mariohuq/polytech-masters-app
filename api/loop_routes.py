@@ -37,7 +37,13 @@ class SensorIn(BaseModel):
 
 class InferConfigIn(BaseModel):
     buffer: dict[str, Any] = Field(
-        default_factory=lambda: {"window_size": 50, "stride": 2}
+        default_factory=lambda: {
+            "window_size": 25,
+            "stride": 1,
+            "refit_every": 20,
+            "emit_last_n": 1,
+            "use_executor": False,
+        }
     )
     filters: dict[str, Any] = Field(default_factory=dict)
 
@@ -164,12 +170,12 @@ def _default_hyperparams(sensors: list[SensorIn]) -> dict[str, Any]:
             "out-of-bound": {"class": "out-of-bound", "params": {"bounds": bounds}},
             "spike": {
                 "class": "spike",
-                "params": {"window": 25, "sigma_cutoff": 3.0, "sensitivity": 1.5},
+                "params": {"window": 15, "sigma_cutoff": 3.0, "sensitivity": 1.5},
             },
             "glitch": {
                 "class": "glitch",
                 "params": {
-                    "window_size": 15,
+                    "window_size": 8,
                     "expected_noise": 0.3,
                     "decision_threshold": 0.7,
                 },
@@ -507,8 +513,8 @@ def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]
     }
     infer_cfg = loop.infer_config or {}
     buf_cfg = infer_cfg.get("buffer") or {}
-    window_size = int(buf_cfg.get("window_size", 50))
-    stride = int(buf_cfg.get("stride", 2))
+    window_size = int(buf_cfg.get("window_size", 25))
+    stride = int(buf_cfg.get("stride", 1))
 
     base_hp, model_class = _base_hyperparams_for_tuning(loop)
 

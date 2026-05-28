@@ -38,8 +38,8 @@ const SENSOR_COLORS = [
 
 const MAX_POINTS = 150;
 const MAX_ALERTS = 50;
-/** Совпадает с интервалом mock-стрима (200 ms) — один тик на кадр графика и маркеров. */
-const SYNC_MS = 200;
+/** Совпадает с интервалом mock-стрима (500 ms) — один тик на кадр графика и маркеров. */
+const SYNC_MS = 500;
 const CHART_HEIGHT = 220;
 const CHART_MARGIN = { top: 4, right: 20, left: 0, bottom: 4 };
 const CHART_Y_AXIS_WIDTH = 50;
@@ -305,8 +305,8 @@ const SensorRecharts = memo(
               width={CHART_Y_AXIS_WIDTH}
             />
             <Tooltip
-              labelFormatter={(v) => formatTime(v as number)}
-              formatter={(v) => [(v as number).toFixed(4), sensorName]}
+              labelFormatter={(v: unknown) => formatTime(v as number)}
+              formatter={(v: unknown) => [(v as number).toFixed(4), sensorName]}
               contentStyle={{
                 fontSize: "0.82rem",
                 borderRadius: 8,

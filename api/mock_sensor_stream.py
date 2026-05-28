@@ -26,7 +26,7 @@ class MockStreamParamsIn(BaseModel):
     spike_scale: float | None = None
     plateau_prob: float | None = None
     plateau_len: int | None = None
-    sleep_ms: float = Field(200.0, ge=0, le=60_000)
+    sleep_ms: float = Field(500.0, ge=0, le=60_000)
     use_time_bucket: bool = False
 
 
@@ -156,7 +156,7 @@ def parse_mock_stream_query(query: dict[str, str]) -> MockStreamRuntime:
         for name, pair in raw.items():
             bounds[str(name)] = (float(pair[0]), float(pair[1]))
 
-    sleep_ms = float(query.get("sleep_ms", 200.0))
+    sleep_ms = float(query.get("sleep_ms", 500.0))
 
     return MockStreamRuntime(
         generator=gen_cfg,

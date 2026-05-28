@@ -12,8 +12,8 @@ export default function ContoursPage() {
 
   const [uiName, setUiName] = useState("");
   const [seed, setSeed] = useState(42);
-  const [windowSize, setWindowSize] = useState(50);
-  const [stride, setStride] = useState(2);
+  const [windowSize, setWindowSize] = useState(25);
+  const [stride, setStride] = useState(1);
   const [sensors, setSensors] = useState<SensorIn[]>([
     { id_str: "T1", low: -30, high: 30 },
     { id_str: "P1", low: -30, high: 30 },
@@ -94,7 +94,6 @@ export default function ContoursPage() {
   }
 
   async function onDelete(id: number) {
-    if (!confirm(`Скрыть контур #${id}?`)) return;
     await api.deleteLoop(id);
     await load();
   }

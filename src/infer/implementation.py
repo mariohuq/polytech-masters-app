@@ -117,17 +117,23 @@ class Inferist(Infer):
         self,
         buffer: Buffer,
         registry: DetectorRegistry,
-        a_filter: Filter
+        a_filter: Filter,
+        *,
+        use_executor: bool = False,
     ):
         self.buffer = buffer
         self.registry = registry
         self.filter = a_filter
+        self.use_executor = use_executor
 
 
     def __call__(self, data: AsyncIterable[Observation]) -> AsyncIterable[Alert]:
         buffers: AsyncIterable[Window] = self.buffer(data)
         detector = lambda x: self.registry.get_current_model()(x)
-        alerts: AsyncIterable[Alert] = _flatmap_in_executor(detector, buffers)
+        if self.use_executor:
+            alerts: AsyncIterable[Alert] = _flatmap_in_executor(detector, buffers)
+        else:
+            alerts = _flatmap(detector, buffers)
         return self.filter(alerts)
 
 
@@ -204,10 +210,12 @@ class CompositeDetect(Detect):
         models: dict[AlertKind, Detector],
         *,
         refit_every: int = 20,
+        emit_last_n: int = 1,
     ):
         self.transformer = transformer
         self.models = models
         self.refit_every = max(1, int(refit_every))
+        self.emit_last_n = max(1, int(emit_last_n))
         self._call_count = 0
         self.is_fitted = False
 
@@ -215,6 +223,8 @@ class CompositeDetect(Detect):
         self.__dict__.update(state)
         if not hasattr(self, "refit_every"):
             self.refit_every = 20
+        if not hasattr(self, "emit_last_n"):
+            self.emit_last_n = 1
         if not hasattr(self, "_call_count"):
             self._call_count = 0
 
@@ -225,13 +235,17 @@ class CompositeDetect(Detect):
 
     def __call__(self, data: Window) -> Iterable[Alert]:
         self._call_count += 1
+        transformed = self.transformer.transform(data.values)
         if self._should_refit():
             for model in self.models.values():
-                model.fit(self.transformer.transform(data.values))
+                model.fit(transformed)
             self.is_fitted = True
+        n_rows = transformed.shape[0]
+        start_i = max(0, n_rows - self.emit_last_n)
         for kind, model in self.models.items():
-            y_pred = model.predict(self.transformer.transform(data.values)) # (times_n, sensors_m) -> (times_n, sensors_m)
-            for i, ts in enumerate(data.timestamps):
+            y_pred = model.predict(transformed) # (times_n, sensors_m) -> (times_n, sensors_m)
+            for i in range(start_i, len(data.timestamps)):
+                ts = data.timestamps[i]
                 for j, sensor in enumerate(data.sensor_names):
                     if y_pred[i, j]:
                         yield Alert(ts, sensor, kind)
