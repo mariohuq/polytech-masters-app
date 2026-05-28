@@ -11,9 +11,10 @@ if str(_SRC) not in sys.path:
 
 import joblib
 
-from infer.implementation import (  
+from infer.implementation import (
     AlertFatigueFilter,
     ChainFilter,
+    CompositeDetect,
     DuplicatesFilter,
     FixedSizeBuffer,
     Inferist,
@@ -48,6 +49,9 @@ def build_inferist(loop: Loop) -> Infer:
         raise ValueError("Текущая модель не задана")
 
     detect: Detect = joblib.load(io.BytesIO(loop.current_model.blob_model_pkl))
+    if isinstance(detect, CompositeDetect):
+        refit_every = int(buf_cfg.get("refit_every", 3))
+        detect.refit_every = max(1, refit_every)
     registry = PklDetectRegistry(detect)
     buffer = FixedSizeBuffer(window_size=window_size, stride=stride)
     alert_filter = ChainFilter(*filters) if filters else ChainFilter()

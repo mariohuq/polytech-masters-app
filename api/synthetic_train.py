@@ -172,6 +172,7 @@ def score_on_labelled_episode(
     detect = build_detect(model_class, hyperparams)
     if isinstance(detect, CompositeDetect):
         detect.is_fitted = False
+        detect._call_count = 0
     predicted = run_detect_offline(
         detect,
         observations,

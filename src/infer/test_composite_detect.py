@@ -30,11 +30,37 @@ class _AllOnesDetector(Detector):
         return np.ones_like(X, dtype=int)
 
 
+class _CountingFitDetector(Detector):
+    def __init__(self) -> None:
+        self.fit_count = 0
+
+    def fit(self, X, y=None):
+        self.fit_count += 1
+        return self
+
+    def predict(self, X):
+        return np.zeros_like(X, dtype=int)
+
+
 def _make_window(n_ts: int, sensors: list[str]) -> Window:
     t0 = datetime(2024, 1, 1)
     timestamps = [t0 + timedelta(seconds=i) for i in range(n_ts)]
     values = np.arange(n_ts * len(sensors), dtype=np.float32).reshape(n_ts, len(sensors))
     return Window(timestamps=timestamps, sensor_names=sensors, values=values)
+
+
+def test_refit_every_three_windows():
+    sensors = ["a"]
+    window = _make_window(5, sensors)
+    counter = _CountingFitDetector()
+    detect = CompositeDetect(
+        transformer=_IdentityTransformer(),
+        models={"spike": counter},
+        refit_every=3,
+    )
+    for _ in range(7):
+        list(detect(window))
+    assert counter.fit_count == 3
 
 
 def test_emit_last_n_caps_alerts_per_window():

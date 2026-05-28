@@ -180,14 +180,35 @@ class CompositeDetect(Detect):
     Detect that spams alerts from several Detectors
     """
     
-    def __init__(self, transformer: Transformer, models: dict[AlertKind, Detector]):
+    def __init__(
+        self,
+        transformer: Transformer,
+        models: dict[AlertKind, Detector],
+        *,
+        refit_every: int = 3,
+    ):
         self.transformer = transformer
         self.models = models
+        self.refit_every = max(1, int(refit_every))
+        self._call_count = 0
         self.is_fitted = False
 
-    def __call__(self, data: Window) -> Iterable[Alert]:
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+        if not hasattr(self, "refit_every"):
+            self.refit_every = 3
+        if not hasattr(self, "_call_count"):
+            self._call_count = 0
+
+    def _should_refit(self) -> bool:
         if not self.is_fitted:
-            for k, model in self.models.items():
+            return True
+        return (self._call_count - 1) % self.refit_every == 0
+
+    def __call__(self, data: Window) -> Iterable[Alert]:
+        self._call_count += 1
+        if self._should_refit():
+            for model in self.models.values():
                 model.fit(self.transformer.transform(data.values))
             self.is_fitted = True
         for kind, model in self.models.items():
