@@ -238,16 +238,19 @@ def tune_hyperparameters(
     search_method: SearchMethod = "random",
     n_trials: int = 32,
     tuning_seed: int | None = None,
+    ground_truth: list[Alert] | None = None,
+    observations: list[Observation] | None = None,
 ) -> dict[str, Any]:
     grid = search_grid if search_grid is not None else DEFAULT_TUNING_GRID
     grid_size = count_grid_combinations(grid)
 
-    ground_truth, observations = prepare_labelled_episode(
-        seed=seed,
-        n_steps=n_steps,
-        sensor_names=sensor_names,
-        bounds=bounds,
-    )
+    if ground_truth is None or observations is None:
+        ground_truth, observations = prepare_labelled_episode(
+            seed=seed,
+            n_steps=n_steps,
+            sensor_names=sensor_names,
+            bounds=bounds,
+        )
 
     if search_method == "grid":
         candidates = list(iter_grid(base_hyperparams, grid))

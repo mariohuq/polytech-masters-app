@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
@@ -17,6 +19,8 @@ from api.mock_sensor_stream import (
 from api.grafana_template import grafana_dashboard_stub
 from api.model_factory import MODEL_CLASS_COMPOSITE, serialize
 from api.synthetic_train import DEFAULT_TUNING_GRID, tune_hyperparameters
+from api.mock_sensor_stream import parse_mock_stream_query
+from api.sine_sensor_stream import generate_sine_episode, parse_sine_stream_query
 from api.tuning_grid import (
     TUNING_PARAM_SPECS,
     default_tuning_ranges,
@@ -24,6 +28,8 @@ from api.tuning_grid import (
     ranges_to_search_grid,
     validate_ranges,
 )
+from data import Alert, Observation
+from api.generator import MockSeriesGenerator
 from loops.types import Sensor
 
 router = APIRouter(prefix="/api/loops", tags=["loops"])
@@ -58,7 +64,7 @@ class CreateLoopBody(BaseModel):
     sensors: list[SensorIn] = Field(..., min_length=1)
     infer_config: InferConfigIn = Field(default_factory=InferConfigIn)
     mock: MockStreamParamsIn = Field(
-        default_factory=MockStreamParamsIn,
+        default_factory=lambda: MockStreamParamsIn.model_validate({}),
         description="Параметры mock-генератора для source_uri",
     )
 
@@ -489,6 +495,64 @@ def _base_hyperparams_for_tuning(loop) -> tuple[dict[str, Any], str]:
     return default_hp, model_class
 
 
+def _observations_from_matrix(values, sensor_names: list[str]) -> list[Observation]:
+    t0 = datetime(2020, 1, 1)
+    out: list[Observation] = []
+    for t in range(values.shape[0]):
+        out.append(
+            Observation(
+                timestamp=t0 + timedelta(seconds=t),
+                sensor_names=sensor_names,
+                values=values[t].astype("float32"),
+            )
+        )
+    return out
+
+
+def _prepare_episode_from_source_uri(
+    source_uri: str,
+    *,
+    seed: int,
+    n_steps: int,
+    sensor_names: list[str],
+    bounds: dict[str, tuple[float, float]],
+) -> tuple[list[Alert], list[Observation], str]:
+    parsed = urlparse(source_uri)
+    path = parsed.path or source_uri
+    query_raw = parse_qs(parsed.query)
+    query = {k: v[0] for k, v in query_raw.items() if v}
+    query.setdefault("seed", str(seed))
+    if sensor_names and "sensor_names" not in query:
+        query["sensor_names"] = ",".join(sensor_names)
+    if bounds and "bounds" not in query:
+        query["bounds"] = json.dumps({k: [lo, hi] for k, (lo, hi) in bounds.items()})
+
+    if path.endswith("/api/ws/mock/sensors"):
+        runtime = parse_mock_stream_query(query)
+        gen = MockSeriesGenerator.from_config(runtime.generator)
+        values, gt = gen.generate_episode(
+            n_steps=n_steps,
+            sensor_names=runtime.sensor_names,
+            bounds=runtime.bounds or bounds,
+            t0=datetime(2020, 1, 1),
+        )
+        return gt, _observations_from_matrix(values, runtime.sensor_names), "mock"
+
+    if path.endswith("/api/ws/mock/sine-sensors"):
+        runtime = parse_sine_stream_query(query)
+        values, gt = generate_sine_episode(
+            runtime,
+            n_steps=n_steps,
+            t0=datetime(2020, 1, 1),
+        )
+        return gt, _observations_from_matrix(values, runtime.sensor_names), "sine"
+
+    raise HTTPException(
+        400,
+        f"Неподдерживаемый source_uri для train-synthetic: {source_uri}",
+    )
+
+
 @router.post("/{loop_id}/train-synthetic")
 def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]:
     """
@@ -525,6 +589,14 @@ def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]
         search_grid = built if built else None
 
     method = body.search_method if body.search_method in ("grid", "random") else "random"
+    ground_truth, observations, source_kind = _prepare_episode_from_source_uri(
+        loop.source_uri,
+        seed=int(seed),
+        n_steps=body.n_steps,
+        sensor_names=sensor_names,
+        bounds=bounds,
+    )
+
     result = tune_hyperparameters(
         base_hp,
         seed=int(seed),
@@ -539,6 +611,8 @@ def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]
         search_method=method,
         n_trials=body.n_trials,
         tuning_seed=body.tuning_seed,
+        ground_truth=ground_truth,
+        observations=observations,
     )
 
     created_model: dict[str, Any] | None = None
@@ -564,6 +638,7 @@ def train_on_synthetic(loop_id: int, body: TrainSyntheticBody) -> dict[str, Any]
         "seed": int(seed),
         "n_steps": body.n_steps,
         "match_window": body.match_window,
+        "source_kind": source_kind,
         "default_search_grid": DEFAULT_TUNING_GRID,
         "persisted": body.persist,
         "created_model": created_model,

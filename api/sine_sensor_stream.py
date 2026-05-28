@@ -5,7 +5,7 @@ import json
 import math
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
@@ -13,7 +13,7 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 from api.mock_stream import effective_mock_seed
-from data import AlertKind, GroundTruthMarkSchema, ObservationSchema
+from data import Alert, AlertKind, GroundTruthMarkSchema, ObservationSchema
 
 SINE_SENSOR_WS_PATH = "/api/ws/mock/sine-sensors"
 
@@ -67,7 +67,7 @@ def build_sine_stream_runtime(
     sensors: list[dict[str, Any]],
     params: SineStreamParamsIn | None = None,
 ) -> SineStreamRuntime:
-    params = params or SineStreamParamsIn()
+    params = params or SineStreamParamsIn.model_validate({})
     names = [str(s["id_str"]) for s in sensors if s.get("id_str")]
     n_features = max(1, len(names))
     return SineStreamRuntime(
@@ -216,3 +216,69 @@ async def stream_sine_observations(runtime: SineStreamRuntime) -> AsyncIterator[
         t += 1
         if runtime.sleep_s > 0:
             await asyncio.sleep(runtime.sleep_s)
+
+
+def generate_sine_episode(
+    runtime: SineStreamRuntime,
+    *,
+    n_steps: int,
+    t0: datetime | None = None,
+) -> tuple[np.ndarray, list[Alert]]:
+    """Офлайн-эпизод sine-генератора с теми же событиями, что в live WS."""
+    if n_steps < 1:
+        raise ValueError("n_steps must be >= 1")
+    t0 = t0 or datetime(2020, 1, 1)
+    stream_seed = (
+        effective_mock_seed(runtime.base_seed)
+        if runtime.use_time_bucket
+        else runtime.base_seed
+    )
+    rng = np.random.default_rng(stream_seed)
+    names = runtime.sensor_names
+    n = len(names)
+    phases = rng.uniform(0.0, 2 * math.pi, size=n).astype(np.float32)
+    offsets = rng.uniform(-runtime.sine_amp * 0.2, runtime.sine_amp * 0.2, size=n).astype(np.float32)
+    bounds = runtime.bounds or {}
+    oob_active: set[str] = set()
+
+    values = np.zeros((n_steps, n), dtype=np.float32)
+    ground_truth: list[Alert] = []
+    plateau_left = 0
+    plateau_value: np.ndarray | None = None
+
+    for t in range(n_steps):
+        events: list[tuple[AlertKind, list[int]]] = []
+        idx = list(range(n))
+        if plateau_left > 0 and plateau_value is not None:
+            row = plateau_value.copy()
+            plateau_left -= 1
+        else:
+            angle = (2.0 * math.pi * runtime.sine_freq_hz * t) + phases
+            base = offsets + runtime.sine_amp * np.sin(angle)
+            noise = rng.normal(scale=runtime.noise_sigma, size=n)
+            row = (base + noise).astype(np.float32)
+            if rng.random() < runtime.spike_prob:
+                row = (row + rng.normal(scale=runtime.spike_scale, size=n)).astype(np.float32)
+                events.append(("spike", idx))
+            if rng.random() < runtime.plateau_prob:
+                plateau_value = row.copy()
+                plateau_left = runtime.plateau_len - 1
+                events.append(("glitch", idx))
+
+        values[t, :] = row
+        ts = t0 + timedelta(seconds=t)
+        for kind, indices in events:
+            for j in indices:
+                ground_truth.append(Alert(ts, names[j], kind))
+        for j, name in enumerate(names):
+            if name not in bounds:
+                continue
+            lo, hi = bounds[name]
+            out = float(row[j]) < lo or float(row[j]) > hi
+            if out and name not in oob_active:
+                oob_active.add(name)
+                ground_truth.append(Alert(ts, name, "out-of-bound"))
+            elif not out and name in oob_active:
+                oob_active.discard(name)
+
+    return values, ground_truth
