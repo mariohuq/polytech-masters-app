@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type LoopDetail, grafanaTemplateUrl } from "../api/client";
+import { api, type LoopDetail } from "../api/client";
 import LiveAlertChart from "../components/LiveAlertChart";
 import TuningGridForm from "../components/TuningGridForm";
 import type { TuningGridState, TuningRange } from "../lib/tuningGrid";
@@ -212,9 +212,6 @@ export default function ContourDetailPage() {
               <h3>Адреса</h3>
               <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Алерты WS</p>
               <div className="url-box">{loop.urls.alerts_ws}</div>
-              <a className="btn btn-ghost btn-sm" style={{ marginTop: "0.75rem" }} href={grafanaTemplateUrl(loop.id)}>
-                Скачать шаблон Grafana
-              </a>
             </div>
           </div>
 

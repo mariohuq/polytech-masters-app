@@ -129,16 +129,13 @@ export default function ContoursPage() {
 
       {createdUrls && (
         <div className="card" style={{ marginBottom: "1rem" }}>
-          <h3>Адреса для Grafana</h3>
+          <h3>Адреса стримов</h3>
           <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Источник (WS)</p>
           <div className="url-box">{createdUrls.source_ws}</div>
           <p style={{ fontSize: "0.85rem", color: "var(--muted)", marginTop: "0.75rem" }}>
             Алерты (WS)
           </p>
           <div className="url-box">{createdUrls.alerts_ws}</div>
-          <a className="btn btn-ghost btn-sm" style={{ marginTop: "0.75rem" }} href={createdUrls.grafana_template}>
-            Скачать шаблон Grafana
-          </a>
         </div>
       )}
 

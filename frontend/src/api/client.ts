@@ -150,11 +150,3 @@ export type StreamEvent = {
   proba?: number[];
   predict?: number[];
 };
-
-export function streamUrl(seed: number): string {
-  return `${API_BASE}/mock/stream?seed=${seed}`;
-}
-
-export function grafanaTemplateUrl(loopId: number): string {
-  return `${API_BASE}/api/loops/${loopId}/grafana-template`;
-}

@@ -34,7 +34,7 @@ export default function HomePage() {
     <>
       <header className="page-header">
         <h2>Обзор системы</h2>
-        <p>Статус API, детекторы и быстрые ссылки для Grafana / mock-стрима.</p>
+        <p>Статус API, детекторы и быстрые ссылки.</p>
       </header>
 
       {error && <div className="error-banner">{error}</div>}
@@ -68,9 +68,6 @@ export default function HomePage() {
         <ul style={{ margin: 0, paddingLeft: "1.2rem", color: "var(--muted)", lineHeight: 1.7 }}>
           <li>
             <Link to="/contours">Создать контур</Link> — датчики, seed, буфер
-          </li>
-          <li>
-            <Link to="/stream">Mock-стрим</Link> — только параметр <code>seed</code>
           </li>
           <li>
             <Link to="/source-uri">Генератор URI</Link> — конструктор адресов для обоих генераторов
