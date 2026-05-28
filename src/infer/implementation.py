@@ -210,12 +210,10 @@ class CompositeDetect(Detect):
         models: dict[AlertKind, Detector],
         *,
         refit_every: int = 20,
-        emit_last_n: int = 1,
     ):
         self.transformer = transformer
         self.models = models
         self.refit_every = max(1, int(refit_every))
-        self.emit_last_n = max(1, int(emit_last_n))
         self._call_count = 0
         self.is_fitted = False
 
@@ -223,8 +221,6 @@ class CompositeDetect(Detect):
         self.__dict__.update(state)
         if not hasattr(self, "refit_every"):
             self.refit_every = 20
-        if not hasattr(self, "emit_last_n"):
-            self.emit_last_n = 1
         if not hasattr(self, "_call_count"):
             self._call_count = 0
 
@@ -240,12 +236,9 @@ class CompositeDetect(Detect):
             for model in self.models.values():
                 model.fit(transformed)
             self.is_fitted = True
-        n_rows = transformed.shape[0]
-        start_i = max(0, n_rows - self.emit_last_n)
         for kind, model in self.models.items():
             y_pred = model.predict(transformed) # (times_n, sensors_m) -> (times_n, sensors_m)
-            for i in range(start_i, len(data.timestamps)):
-                ts = data.timestamps[i]
+            for i, ts in enumerate(data.timestamps):
                 for j, sensor in enumerate(data.sensor_names):
                     if y_pred[i, j]:
                         yield Alert(ts, sensor, kind)
