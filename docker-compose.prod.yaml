@@ -28,13 +28,15 @@ services:
     healthcheck:
       test:
         [
-          "CMD-SHELL",
-          'uv run python -c "import urllib.request; urllib.request.urlopen(''http://127.0.0.1:8765/health'')"',
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health')"
         ]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 30s
 
   ui:
     build:
